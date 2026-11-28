@@ -88,9 +88,12 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             const id = await createTimer('TS Periodic', {
                 type: 'periodic', time: day, period: 300, properties: {CalDuration: 3600}
             });
+            // (the next trigger time after the time of the query)
+            const before = await now();
             const nextTime = await next(id);
+            const after = await now();
             ((nextTime - time) % 300).should.equal(0, `next ${nextTime}, begin ${time}`);
-            (nextTime - (await now())).should.be.within(1, 300);
+            nextTime.should.be.within(before + 1, after + 300, `next ${nextTime}, queried from ${before} to ${after}`);
         });
     });
 
@@ -146,8 +149,11 @@ dom.RTUpdate(0);
             (pointTimes[0] - point.time).should.be.within(0, 2, `executed at ${pointTimes[0]} instead of ${point.time}`);
             const periodicTimes = await executed('TS Periodic Executed');
             periodicTimes.length.should.be.aboveOrEqual(2, 'periodic: ' + periodicTimes);
-            for (const time of periodicTimes) {
+            // (at consecutive trigger times: begin + 20, + 40, ...)
+            const periods = periodicTimes.map(time => Math.floor((time - periodic.time) / 20));
+            for (const [index, time] of periodicTimes.entries()) {
                 ((time - periodic.time) % 20).should.be.within(0, 2, `executed at ${time}, begin ${periodic.time}`);
+                periods[index].should.equal(periods[0] + index, 'periods: ' + periods);
             }
         });
     });
