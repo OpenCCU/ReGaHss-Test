@@ -6,7 +6,11 @@
 // offset between -seconds and +seconds. The offset of a trigger time is the
 // same for each computation (also after a restart), computed from the time
 // module and its regular trigger time, so that Next() shows the actual next
-// trigger time and the programs are executed once at it.
+// trigger time and the programs are executed once at it. Since ReGaHss
+// R1.00.0388.0274, each range of a time range is moved as a whole (its begin
+// and its end by the same offset), also for the conditions checking it, and
+// the offsets also depend on a random value of each time module, so that they
+// differ between systems.
 // see https://github.com/OpenCCU/OpenCCU/issues/1283
 
 const {
@@ -114,11 +118,12 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             (await exec(`object tm = ${object(ids.random[1])}; tm.CalRandomOffset(0); Write(tm.Next().Format("%H:%M:%S")); tm.CalRandomOffset(1800);`)).should.equal(dailyTime.slice(11));
         });
 
-        step('should not move the trigger times of a time range', async function () {
+        step('should move the begin of a time range by at most the random offset', async function () {
             this.timeout(30_000);
+            // (not moved before ReGaHss R1.00.0388.0274)
             const range = await createTimer('TR Range', {type: 'daily', time: dailyTime, properties: {CalDuration: 3600}}, 1800);
             await exec('dom.RTUpdate(0);');
-            (await exec(`Write(${object(range)}.Next().Format("%H:%M:%S"));`)).should.equal(dailyTime.slice(11));
+            ((await next(range)) - (await next(ids.regular))).should.be.within(-1800, 1800);
         });
 
         step('should move the trigger times of a periodic time module', async function () {
@@ -208,6 +213,232 @@ dom.RTUpdate(0);
             }
 
             (await exec('Write(dom.GetObject("TR Count").Value());')).should.equal('1.000000');
+        });
+    });
+
+    describe('time ranges', function () {
+        // added in ReGaHss R1.00.0388.0274
+        before(function () {
+            requireRegaVersion(this, 'R1.00.0388.0274');
+        });
+
+        // (after the other tests: the time modules not used by a program are
+        // deleted when a program is created)
+        step('should move the begins of the time ranges by different random offsets, the same for each call', async function () {
+            this.timeout(60_000);
+            const regularRange = await createTimer('TR Range Regular', {type: 'daily', time: dailyTime, properties: {CalDuration: 3600}});
+            const ranges = [];
+            for (let i = 0; i < 20; i++) {
+                ranges.push(await createTimer('TR Range Begin ' + i, {type: 'daily', time: dailyTime, properties: {CalDuration: 3600}}, 1800));
+            }
+
+            await exec('dom.RTUpdate(0);');
+            const regular = await next(regularRange);
+            (await exec(`Write(${object(regularRange)}.Next().Format("%H:%M:%S"));`)).should.equal(dailyTime.slice(11));
+            const offsets = [];
+            for (const id of ranges) {
+                const offset = (await next(id)) - regular;
+                offset.should.be.within(-1800, 1800);
+                (await next(id)).should.equal(regular + offset, 'Next() changed');
+                offsets.push(offset);
+            }
+
+            new Set(offsets).size.should.be.above(1, 'offsets: ' + offsets);
+            offsets.some(offset => offset < 0).should.be.true('offsets: ' + offsets);
+            offsets.some(offset => offset > 0).should.be.true('offsets: ' + offsets);
+        });
+
+        step('should check the conditions with the moved time ranges', async function () {
+            this.timeout(180_000);
+            await exec(`
+object list = dom.GetObject(ID_SYSTEM_VARIABLES);
+object sv = dom.CreateObject(OT_VARDP, "TR In Range");
+list.Add(sv.ID());
+sv.ValueType(ivtString);
+sv.ValueSubType(istChar8859);
+sv.State("");
+sv = dom.CreateObject(OT_VARDP, "TR Check Trigger");
+list.Add(sv.ID());
+sv.ValueType(ivtFloat);
+sv.ValueSubType(istGeneric);
+sv.ValueMin(0);
+sv.ValueMax(1000);
+sv.State(0);
+dom.RTUpdate(0);
+`);
+            // (regular ranges from 300 seconds ago for 4000 seconds, moved by
+            // -1800 to +1800 seconds: each moved range ends in more than 1800
+            // seconds and has begun if its offset is at most 300 seconds, so
+            // the next trigger time is its moved end if it has begun and its
+            // moved begin (within 1500 seconds) if not)
+            const begin = Number(await exec('Write(system.Date("%F %T").ToTime().ToInteger() - 300);'));
+            const time = await exec(`time t = (${begin}).ToTime(); Write("2007-01-01 " # t.Format("%H:%M:%S"));`);
+            const checks = [];
+            for (let i = 0; i < 20; i++) {
+                const timer = await createTimer('TR Range Check ' + i, {type: 'daily', time, properties: {CalDuration: 4000}}, 1800);
+                // (executed by setting the trigger to i + 1: "in" if the time
+                // module is in its time range, "out" if not)
+                const trigger = {sysvar: 'TR Check Trigger', value: i + 1};
+                const id = await exec(programScript({
+                    name: 'TR Range Check ' + i,
+                    rules: [
+                        {conditions: [[{...trigger, trigger: 'update'}, {timer, trigger: 'check'}]], destinations: [{script: 'dom.GetObject("TR In Range").State("in");'}]},
+                        {conditions: [[{...trigger, trigger: 'check'}]], destinations: [{script: 'dom.GetObject("TR In Range").State("out");'}]}
+                    ]
+                }));
+                Number(id).should.be.above(0, 'program not created: ' + id);
+                checks.push({timer, value: i + 1});
+            }
+
+            await exec('dom.RTUpdate(0);');
+            const states = [];
+            for (const {timer, value} of checks) {
+                const now = Number(await exec('Write(system.Date("%F %T").ToTime().ToInteger());'));
+                const nextTime = await next(timer);
+                const inRange = nextTime - now > 1500;
+                const offset = nextTime - (inRange ? begin + 4000 : begin);
+                offset.should.be.within(-1800, 1800);
+                await exec(`dom.GetObject("TR In Range").State(""); dom.GetObject("TR Check Trigger").State(${value});`);
+                let state = '';
+                const deadline = Date.now() + 5000;
+                while (state === '' && Date.now() < deadline) {
+                    await sleep(50);
+                    state = await exec('Write(dom.GetObject("TR In Range").Value());');
+                }
+
+                state.should.match(/^(in|out)$/, `offset ${offset}: no result`);
+                // (not if the moved begin is while the condition is checked)
+                const after = Number(await exec('Write(system.Date("%F %T").ToTime().ToInteger());'));
+                if (begin + offset < now - 1 || begin + offset > after + 1) {
+                    state.should.equal(inRange ? 'in' : 'out', `offset ${offset}`);
+                    states.push(state);
+                }
+            }
+
+            // (also time ranges which have not begun yet although their regular range has)
+            states.should.containEql('in');
+            states.should.containEql('out');
+        });
+
+        step('should execute a program at the moved begin and end of a time range', async function () {
+            this.timeout(180_000);
+            await exec(`
+object list = dom.GetObject(ID_SYSTEM_VARIABLES);
+object sv;
+string name;
+foreach (name, "TR Range Begun\\tTR Range Ended") {
+  sv = dom.CreateObject(OT_VARDP, name);
+  list.Add(sv.ID());
+  sv.ValueType(ivtString);
+  sv.ValueSubType(istChar8859);
+  sv.State("");
+}
+dom.RTUpdate(0);
+`);
+            // (a daily time range of 30 seconds from 40 seconds from now, moved
+            // by -10 to +10 seconds)
+            const nominal = Number(await exec('Write(system.Date("%F %T").ToTime().ToInteger() + 40);'));
+            const time = await exec(`time t = (${nominal}).ToTime(); Write("2007-01-01 " # t.Format("%H:%M:%S"));`);
+            // (a time module moved by more than 2 seconds, so that an execution
+            // at the regular begin or end is seen)
+            let timer = 0;
+            let expectedBegin = nominal;
+            for (let i = 0; i < 10 && Math.abs(expectedBegin - nominal) <= 2; i++) {
+                timer = await createTimer('TR Range Daily ' + i, {type: 'daily', time, properties: {CalDuration: 30}}, 10);
+                expectedBegin = await next(timer);
+            }
+
+            Math.abs(expectedBegin - nominal).should.be.within(3, 10);
+            const append = name => `object sv = dom.GetObject("${name}"); sv.State(sv.Value() # system.Date("%F %T").ToTime().ToInteger() # ";");`;
+            const id = await exec(programScript({
+                name: 'TR Range Program',
+                rules: [
+                    {conditions: [[{timer}]], destinations: [{script: append('TR Range Begun')}]},
+                    {destinations: [{script: append('TR Range Ended')}]}
+                ]
+            }));
+            Number(id).should.be.above(0, 'program not created: ' + id);
+            await exec('dom.RTUpdate(0);');
+            (await next(timer)).should.equal(expectedBegin);
+            const waitFor = async (name, expected) => {
+                const deadline = Date.now() + ((expected - Number(await exec('Write(system.Date("%F %T").ToTime().ToInteger());')) + 20) * 1000);
+                let executed = '';
+                while (executed === '' && Date.now() < deadline) {
+                    await sleep(200);
+                    executed = await exec(`Write(dom.GetObject("${name}").Value());`);
+                }
+
+                executed.should.not.equal('', name + ': program not executed');
+                // (its destination script may only run in the next second on a slow system)
+                (Number(executed.split(';')[0]) - expected).should.be.within(0, 2, `${name}: executed at ${executed} instead of ${expected}`);
+            };
+
+            await waitFor('TR Range Begun', expectedBegin);
+            while (Number(await exec('Write(system.Date("%F %T").ToTime().ToInteger());')) <= expectedBegin) {
+                await sleep(200);
+            }
+
+            // (the end is moved by the same offset as the begin)
+            const expectedEnd = await next(timer);
+            (expectedEnd - expectedBegin).should.equal(30);
+            await waitFor('TR Range Ended', expectedEnd);
+            // (executed once each: also not at the regular begin or end)
+            while (Number(await exec('Write(system.Date("%F %T").ToTime().ToInteger());')) < nominal + 30 + 10 + 2) {
+                await sleep(500);
+            }
+
+            const count = async name => (await exec(`Write(dom.GetObject("${name}").Value());`)).split(';').length - 1;
+            (await count('TR Range Begun')).should.equal(1);
+            (await count('TR Range Ended')).should.equal(1);
+        });
+    });
+
+    describe('random value of the time modules', function () {
+        // added in ReGaHss R1.00.0388.0274
+        before(function () {
+            requireRegaVersion(this, 'R1.00.0388.0274');
+        });
+
+        step('should keep the offsets if the random offset is set again', async function () {
+            this.timeout(30_000);
+            const id = await createTimer('TR Seed', {type: 'daily', time: dailyTime}, 1800);
+            await exec('dom.RTUpdate(0);');
+            const before = await next(id);
+            // (e.g. by saving the time module in the WebUI)
+            for (const randomOffset of [1800, 600, 0, 1800]) {
+                (await exec(`Write(${object(id)}.CalRandomOffset(${randomOffset}));`)).should.equal('true');
+            }
+
+            (await next(id)).should.equal(before);
+        });
+
+        step('should give the time modules of another system other offsets', async function () {
+            this.timeout(120_000);
+            // (the same time modules with the same IDs, created in two systems
+            // started with the same regadom)
+            const systems = [];
+            for (let i = 0; i < 2; i++) {
+                await instance.stop();
+                instance.copyRegadom = true;
+                await start();
+                const regular = await createTimer('TR Other Regular', {type: 'daily', time: dailyTime});
+                const random = [];
+                for (let j = 0; j < 10; j++) {
+                    random.push(await createTimer('TR Other ' + j, {type: 'daily', time: dailyTime}, 1800));
+                }
+
+                await exec('dom.RTUpdate(0);');
+                const regularNext = await next(regular);
+                const offsets = [];
+                for (const id of random) {
+                    offsets.push((await next(id)) - regularNext);
+                }
+
+                systems.push({ids: [regular, ...random], offsets});
+            }
+
+            systems[1].ids.should.eql(systems[0].ids);
+            systems[1].offsets.should.not.eql(systems[0].offsets);
         });
     });
 
