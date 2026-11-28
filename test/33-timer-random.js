@@ -8,7 +8,9 @@
 // module and its regular trigger time, so that Next() shows the actual next
 // trigger time and the programs are executed once at it. Since ReGaHss
 // R1.00.0388.0274, each range of a time range is moved as a whole (its begin
-// and its end by the same offset), also for the conditions checking it.
+// and its end by the same offset), also for the conditions checking it, and
+// the offsets also depend on a random value of each time module, so that they
+// differ between systems.
 // see https://github.com/OpenCCU/OpenCCU/issues/1283
 
 const {
@@ -378,6 +380,55 @@ dom.RTUpdate(0);
             const count = async name => (await exec(`Write(dom.GetObject("${name}").Value());`)).split(';').length - 1;
             (await count('TR Range Begun')).should.equal(1);
             (await count('TR Range Ended')).should.equal(1);
+        });
+    });
+
+    describe('random value of the time modules', function () {
+        // added in ReGaHss R1.00.0388.0274
+        before(function () {
+            requireRegaVersion(this, 'R1.00.0388.0274');
+        });
+
+        step('should keep the offsets if the random offset is set again', async function () {
+            this.timeout(30_000);
+            const id = await createTimer('TR Seed', {type: 'daily', time: dailyTime}, 1800);
+            await exec('dom.RTUpdate(0);');
+            const before = await next(id);
+            // (e.g. by saving the time module in the WebUI)
+            for (const randomOffset of [1800, 600, 0, 1800]) {
+                (await exec(`Write(${object(id)}.CalRandomOffset(${randomOffset}));`)).should.equal('true');
+            }
+
+            (await next(id)).should.equal(before);
+        });
+
+        step('should give the time modules of another system other offsets', async function () {
+            this.timeout(120_000);
+            // (the same time modules with the same IDs, created in two systems
+            // started with the same regadom)
+            const systems = [];
+            for (let i = 0; i < 2; i++) {
+                await instance.stop();
+                instance.copyRegadom = true;
+                await start();
+                const regular = await createTimer('TR Other Regular', {type: 'daily', time: dailyTime});
+                const random = [];
+                for (let j = 0; j < 10; j++) {
+                    random.push(await createTimer('TR Other ' + j, {type: 'daily', time: dailyTime}, 1800));
+                }
+
+                await exec('dom.RTUpdate(0);');
+                const regularNext = await next(regular);
+                const offsets = [];
+                for (const id of random) {
+                    offsets.push((await next(id)) - regularNext);
+                }
+
+                systems.push({ids: [regular, ...random], offsets});
+            }
+
+            systems[1].ids.should.eql(systems[0].ids);
+            systems[1].offsets.should.not.eql(systems[0].offsets);
         });
     });
 
