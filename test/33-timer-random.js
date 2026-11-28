@@ -306,8 +306,10 @@ dom.RTUpdate(0);
                     state = await exec('Write(dom.GetObject("TR In Range").Value());');
                 }
 
-                // (not if the moved begin is just now)
-                if (Math.abs(begin + offset - now) > 5) {
+                state.should.match(/^(in|out)$/, `offset ${offset}: no result`);
+                // (not if the moved begin is while the condition is checked)
+                const after = Number(await exec('Write(system.Date("%F %T").ToTime().ToInteger());'));
+                if (begin + offset < now - 1 || begin + offset > after + 1) {
                     state.should.equal(inRange ? 'in' : 'out', `offset ${offset}`);
                     states.push(state);
                 }
@@ -337,7 +339,16 @@ dom.RTUpdate(0);
             // by -10 to +10 seconds)
             const nominal = Number(await exec('Write(system.Date("%F %T").ToTime().ToInteger() + 40);'));
             const time = await exec(`time t = (${nominal}).ToTime(); Write("2007-01-01 " # t.Format("%H:%M:%S"));`);
-            const timer = await createTimer('TR Range Daily', {type: 'daily', time, properties: {CalDuration: 30}}, 10);
+            // (a time module moved by more than 2 seconds, so that an execution
+            // at the regular begin or end is seen)
+            let timer = 0;
+            let expectedBegin = nominal;
+            for (let i = 0; i < 10 && Math.abs(expectedBegin - nominal) <= 2; i++) {
+                timer = await createTimer('TR Range Daily ' + i, {type: 'daily', time, properties: {CalDuration: 30}}, 10);
+                expectedBegin = await next(timer);
+            }
+
+            Math.abs(expectedBegin - nominal).should.be.within(3, 10);
             const append = name => `object sv = dom.GetObject("${name}"); sv.State(sv.Value() # system.Date("%F %T").ToTime().ToInteger() # ";");`;
             const id = await exec(programScript({
                 name: 'TR Range Program',
@@ -348,8 +359,7 @@ dom.RTUpdate(0);
             }));
             Number(id).should.be.above(0, 'program not created: ' + id);
             await exec('dom.RTUpdate(0);');
-            const expectedBegin = await next(timer);
-            (expectedBegin - nominal).should.be.within(-10, 10);
+            (await next(timer)).should.equal(expectedBegin);
             const waitFor = async (name, expected) => {
                 const deadline = Date.now() + ((expected - Number(await exec('Write(system.Date("%F %T").ToTime().ToInteger());')) + 20) * 1000);
                 let executed = '';
