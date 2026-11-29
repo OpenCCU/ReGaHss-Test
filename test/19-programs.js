@@ -333,6 +333,28 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                     await until(() => value('PC Key Range'), count.toFixed(6));
                 }
             });
+
+            // https://github.com/OpenCCU/OpenCCU/issues/4811: a key with the
+            // trigger "check only" (e.g. left from a data point selected before
+            // in the WebUI, which shows no trigger for a key) was not a trigger
+            // of the program, so that the program was never executed
+            it('should trigger on each key press with the trigger "check only" of the condition', async function () {
+                // fixed in ReGaHss R1.00.0388.0276
+                requireRegaVersion(this, 'R1.00.0388.0276');
+                this.timeout(60_000);
+                await createSysvars({'PC Key Check Count': 'number'});
+                await createProgram({
+                    name: 'PC Key Check',
+                    rules: [{conditions: [[{datapoint: 'BidCos-RF.BidCoS-RF:47.PRESS_SHORT', value: true, trigger: 'check'}]], destinations: [increment('PC Key Check Count')]}]
+                });
+                for (const count of [1, 2, 3]) {
+                    await simulator().interface('BidCos-RF').event('BidCoS-RF:47', 'PRESS_SHORT', true);
+                    await until(() => value('PC Key Check Count'), count.toFixed(6));
+                }
+
+                // (the program is repaired without changing it)
+                (await exec('Write(dom.GetObject("PC Key Check").Rule().RuleCondition(0).CndSingleCondition(0).ConditionType2());')).should.equal('15');
+            });
         });
 
         describe('destinations', function () {
@@ -538,6 +560,52 @@ sc.LeftVal(${id(key)});
 Write(sc.ConditionType() # " " # sc.ConditionType2() # " " # (sc.ConditionChannel() == dom.GetObject(${JSON.stringify(key)}).Channel()));
                 `);
                 output.should.equal('1 1 true');
+            });
+
+            // https://github.com/OpenCCU/OpenCCU/issues/4811: the trigger "check
+            // only" or "on update" of a data point selected before was kept for
+            // a key, which the WebUI shows no trigger for
+            it('should set the trigger of a new condition of a key when a key is selected instead of another data point', async function () {
+                // fixed in ReGaHss R1.00.0388.0276
+                requireRegaVersion(this, 'R1.00.0388.0276');
+                this.timeout(60_000);
+                await createSysvars({'ED Key Check Count': 'number'});
+                await createProgram({
+                    name: 'ED Key Check',
+                    rules: [{conditions: [[{datapoint: 'BidCos-RF.BidCoS-RF:45.LEVEL', value: 0, trigger: 'check'}]], destinations: [increment('ED Key Check Count')]}]
+                });
+                // ("check only" and "on update" of the level)
+                const output = await exec(`${condition('ED Key Check')}
+sc.LeftVal(${id('BidCos-RF.BidCoS-RF:45.PRESS_SHORT')});
+Write(sc.ConditionType() # " " # sc.ConditionType2() # "|");
+sc.LeftVal(${id('BidCos-RF.BidCoS-RF:45.LEVEL')});
+sc.ConditionType2(13);
+sc.LeftVal(${id('BidCos-RF.BidCoS-RF:45.PRESS_SHORT')});
+Write(sc.ConditionType() # " " # sc.ConditionType2());
+dom.GetObject("ED Key Check").ProgramUpdate();
+                `);
+                output.should.equal('1 1|1 1');
+                for (const count of [1, 2]) {
+                    await simulator().interface('BidCos-RF').event('BidCoS-RF:45', 'PRESS_SHORT', true);
+                    await until(() => value('ED Key Check Count'), count.toFixed(6));
+                }
+            });
+
+            it('should keep the trigger of a condition of a key set by a script or kept from another key', async function () {
+                // fixed in ReGaHss R1.00.0388.0276
+                requireRegaVersion(this, 'R1.00.0388.0276');
+                this.timeout(30_000);
+                await createProgram({
+                    name: 'ED Key Kept',
+                    rules: [{conditions: [[{datapoint: 'BidCos-RF.BidCoS-RF:46.PRESS_SHORT', value: true, trigger: 'check'}]], destinations: [increment('ED Count')]}]
+                });
+                // ("check only" set by the script after the key, then another key)
+                const output = await exec(`${condition('ED Key Kept')}
+Write(sc.ConditionType2() # "|");
+sc.LeftVal(${id('BidCos-RF.BidCoS-RF:46.PRESS_LONG')});
+Write(sc.ConditionType2());
+                `);
+                output.should.equal('15|15');
             });
 
             it('should correct the comparison of a condition when a logic value is selected', async function () {
