@@ -15,6 +15,7 @@
 
 const {
     regaLabel,
+    regaPreload,
     ReGaInstance,
     requireRegaVersion
 } = require('../lib/helper.js');
@@ -125,6 +126,14 @@ dom.RTUpdate(0);
 
     // added in ReGaHss R1.00.0388.0275
     before(function () {
+        // libfaketime (fixed clock) and a preloaded sanitizer runtime (ASan)
+        // deadlock at the start of ReGaHss, thus the tests are skipped
+        // (reported as pending) there like the other time based tests (see
+        // initTest())
+        if (regaPreload) {
+            return this.skip();
+        }
+
         requireRegaVersion(this, 'R1.00.0388.0275');
     });
 
