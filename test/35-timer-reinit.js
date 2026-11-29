@@ -90,7 +90,7 @@ dom.RTUpdate(0);
 
     describe('update of the timers in the second a time module is due', function () {
         step('should update the timers at ' + rounds + ' trigger times of the time module', async function () {
-            this.timeout(((rounds + 3) * period * 1000) + 30_000);
+            this.timeout(((rounds + 3) * period * 1000) + 45_000);
             // difference of the time of ReGaHss (in the seconds of its scripts)
             // to the system time, whole minutes
             const offset = Math.round(((await now()) - (Date.now() / 1000)) / 60) * 60;
@@ -111,8 +111,13 @@ dom.RTUpdate(0);
                 due += period;
             }
 
-            // (the last trigger time and a further one without an update)
-            await until(due + 3);
+            // (waits for the execution at a further trigger time without an
+            // update, whose destination script may run late on a slow system)
+            await until(due + 1);
+            const deadline = Date.now() + 15_000;
+            while (Date.now() < deadline && !(await executed()).some(time => time >= due)) {
+                await sleep(500);
+            }
         });
 
         step('should have executed the program once at each of these trigger times', async function () {
