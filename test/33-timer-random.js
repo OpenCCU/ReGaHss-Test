@@ -134,7 +134,10 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             const now = Number(await exec('Write(system.Date("%F %T").ToTime().ToInteger());'));
             const nextRegular = await next(regular);
             const nextRandom = await next(random);
-            nextRandom.should.be.within(now, now + 300 + 60);
+            // (if the next regular time is moved before now, the next trigger
+            // time is the one of the regular time after it, at most
+            // now + 60 + 300 + 60)
+            nextRandom.should.be.within(now, now + 300 + (2 * 60));
             // (the next regular time or one 300 seconds before or after it)
             [-300, 0, 300].some(period => Math.abs(nextRandom - (nextRegular + period)) <= 60).should.be.true(`${nextRandom} ${nextRegular}`);
             (await next(random)).should.equal(nextRandom, 'Next() changed');

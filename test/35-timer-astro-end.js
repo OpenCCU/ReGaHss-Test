@@ -5,7 +5,9 @@
 // (tm.CalEndOffset(seconds)): a time range from sunrise without duration
 // ends at sunset and one from sunset at sunrise of the next day, moved by the
 // end offset (-43200 to 43200 seconds), e.g. from 30 minutes before sunset
-// until 30 minutes after sunrise. With a duration, the duration applies
+// until 30 minutes after sunrise. tm.CalStartOffset(seconds) gets and sets
+// the offset of the begin likewise as one value (kept as the sun offset type
+// and the time of the time module). With a duration, the duration applies
 // (from sunrise: until one hour after sunrise, not 30 minutes after sunset).
 // ReGaHss runs with a fixed clock in Berlin on 2024-06-15 (sunrise 04:44,
 // sunset 21:28 CEST as computed by ReGaHss).
@@ -150,6 +152,41 @@ dom.RTUpdate(0);
             (await exec(`Write(${tm}.CalEndOffset(43201) # "|" # ${tm}.CalEndOffset(-43201) # "|" # ${tm}.CalEndOffset());`)).should.equal('false|false|-1800');
             await logged;
             (await exec(`Write(${tm}.CalEndOffset(43200) # "|" # ${tm}.CalEndOffset(-43200) # "|" # ${tm}.CalEndOffset());`)).should.equal('true|true|-43200');
+        });
+    });
+
+    describe('CalStartOffset()', function () {
+        step('should get and set the offset of the begin as one value', async function () {
+            this.timeout(30_000);
+            const id = await createTimer('TA Start', day(0));
+            const tm = object(id);
+            const state = async () => exec(`Write(${tm}.CalStartOffset() # "|" # ${tm}.SunOffsetType() # "|" # ${tm}.TimeSeconds());`);
+            // (the sun offset type and the time (its seconds) are set accordingly)
+            (await exec(`Write(${tm}.CalStartOffset(-1800));`)).should.equal('true');
+            (await state()).should.equal('-1800|2|1800');
+            (await exec(`Write(${tm}.CalStartOffset(900));`)).should.equal('true');
+            (await state()).should.equal('900|3|900');
+            (await exec(`Write(${tm}.CalStartOffset(0));`)).should.equal('true');
+            (await state()).should.equal('0|1|0');
+            (await exec(`Write(${tm}.SunOffsetType(sotBeforeSunrise) # ${tm}.TimeSeconds(600) # "|" # ${tm}.CalStartOffset());`)).should.equal('truetrue|-600');
+            // (sunset is kept for a time range from sunset)
+            const nightId = await createTimer('TA Start Night', night(0));
+            (await exec(`Write(${object(nightId)}.CalStartOffset(-600) # "|" # ${object(nightId)}.SunOffsetType() # "|" # ${object(nightId)}.CalStartOffset(60) # "|" # ${object(nightId)}.SunOffsetType());`)).should.equal('true|5|true|6');
+            // (not for a time module without sunrise or sunset or out of range)
+            const fixed = await createTimer('TA Start Fixed', {type: 'daily', time: '2007-01-01 07:30:00'});
+            const logged = instance.waitFor(/WARNING: CalStartOffset\(\): the time module is not from sunrise or sunset/, {buffered: false, timeout: 10_000});
+            (await exec(`Write(${object(fixed)}.CalStartOffset(60) # "|" # ${object(fixed)}.CalStartOffset() # "|" # ${object(fixed)}.TimeSeconds());`)).should.equal('false|0|' + (await exec(`Write(${object(fixed)}.TimeSeconds());`)));
+            await logged;
+            (await exec(`Write(${tm}.CalStartOffset(43201) # "|" # ${tm}.CalStartOffset(-43201) # "|" # ${tm}.CalStartOffset());`)).should.equal('false|false|-600');
+        });
+
+        step('should move the begin of a time range from sunset by the offset of the begin', async function () {
+            this.timeout(30_000);
+            // (at noon before the time range: the next trigger time is its begin)
+            const regular = await next(await createTimer('TA Start Regular', night(0)));
+            const earlier = await createTimer('TA Start Earlier', night(0));
+            (await exec(`Write(${object(earlier)}.CalStartOffset(-1800));`)).should.equal('true');
+            (await next(earlier)).should.equal(regular - 1800);
         });
     });
 
