@@ -200,10 +200,11 @@ dom.RTUpdate(0);
 
         it('should keep "any value" when another data point or system variable is selected', async function () {
             this.timeout(30_000);
-            await createSysvars({'AV Keep': 'number'});
+            await createSysvars({'AV Keep': 'number', 'AV Keep Other': 'number'});
+            await createAnyValueProgram('AV Keep', {sysvar: 'AV Keep', value: 0, trigger: 'update'});
             const output = await exec(`
-object sc = dom.GetObject("AV Num Prg").Rule().RuleCondition(0).CndSingleCondition(0);
-sc.LeftVal(dom.GetObject("AV Keep").ID());
+object sc = dom.GetObject("AV Keep Prg").Rule().RuleCondition(0).CndSingleCondition(0);
+sc.LeftVal(dom.GetObject("AV Keep Other").ID());
 Write(sc.ConditionType() # " " # sc.ConditionType2());
             `);
             output.should.equal(anyValue + ' 13');
