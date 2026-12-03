@@ -13,10 +13,11 @@ const {
     initTest,
     cleanupTest,
     simulator,
-    requireRegaVersion
+    requireRegaVersion,
+    regaInstance
 } = require('../lib/helper.js');
 const {
-    sleep, exec, createSysvars, set
+    sleep, exec, createSysvars, createProgram, set, value, until
 } = require('../lib/script-helpers.js');
 
 require('should');
@@ -185,6 +186,55 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                 entries(await poll(client)).map(object => Number(object.value)).should.containEql(99);
                 (await unregister(client)).should.equal('true');
             }
+        });
+
+        it('should serve other requests while 16 clients are waiting for changes', async function () {
+            this.timeout(60_000);
+            const clients = [];
+            for (let index = 0; index < 16; index++) {
+                clients.push(await register(id('CP Num'), 20_000));
+            }
+
+            const polls = clients.map(client => poll(client));
+            await sleep(1000);
+            // (a script and a page of the web server)
+            let start = Date.now();
+            (await exec('Write("ok");')).should.equal('ok');
+            (Date.now() - start).should.be.below(2000);
+            start = Date.now();
+            const response = await fetch(`http://127.0.0.1:${regaInstance().ports.http}/cache-test/`);
+            (response.status).should.be.below(500);
+            (Date.now() - start).should.be.below(2000);
+            // (all waiting polls get the change)
+            start = Date.now();
+            await set('CP Num', 77);
+            const results = await Promise.all(polls);
+            (Date.now() - start).should.be.below(5000);
+            for (const data of results) {
+                entries(data).map(object => Number(object.value)).should.containEql(77, data);
+            }
+        });
+
+        it('should not wait for changes in the script of a program', async function () {
+            this.timeout(60_000);
+            const client = await register(id('CP Num'), 20_000);
+            await createSysvars({'CP Prog Trigger': 'bool', 'CP Prog Result': 'string'});
+            await createProgram({
+                name: 'CP Prog',
+                rules: [{
+                    conditions: [[{sysvar: 'CP Prog Trigger', value: true, trigger: 'update'}]],
+                    destinations: [{script: `dom.GetObject("CP Prog Result").State(dom.ClientPollData(${client}));`}]
+                }]
+            });
+            const start = Date.now();
+            await set('CP Prog Trigger', true);
+            // (at once instead of after the maximum response time of 20 s)
+            await until(async () => (await value('CP Prog Result')).includes('<error>not allowed in programs</error>'), true, 10_000);
+            (Date.now() - start).should.be.below(5000);
+            // (the client itself is not affected)
+            await set('CP Num', 3);
+            await sleep(300);
+            entries(await poll(client)).map(object => Number(object.value)).should.containEql(3);
         });
 
         it('should answer an unknown client with an error', async function () {
