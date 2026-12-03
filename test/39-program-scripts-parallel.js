@@ -112,13 +112,14 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             it('should share the session variables with a script executed at the same time', async function () {
                 this.timeout(30_000);
                 await createSysvars({
-                    'PS Set': 'bool', 'PS Get': 'bool', 'PS Set Started': 'bool', 'PS Seen': 'string', 'PS Own': 'string'
+                    'PS Set': 'bool', 'PS Get': 'bool', 'PS Set Active': 'bool', 'PS Seen': 'string', 'PS Own': 'string', 'PS Active Seen': 'string'
                 });
                 await createProgram({
                     name: 'PS Setter',
                     rules: [{
                         conditions: onTrue('PS Set'),
-                        destinations: [{script: 'string own = "setter"; system.SetSessionVar("psShared", "from setter");' + assign('PS Set Started', 'true') + block(3)}]
+                        // (active while the script is waiting)
+                        destinations: [{script: 'string own = "setter"; system.SetSessionVar("psShared", "from setter");' + assign('PS Set Active', 'true') + block(3) + assign('PS Set Active', 'false')}]
                     }]
                 });
                 // (the variable "own" of the other script is not known here)
@@ -126,15 +127,17 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                     name: 'PS Getter',
                     rules: [{
                         conditions: onTrue('PS Get'),
-                        destinations: [{script: assign('PS Seen', 'system.GetSessionVar("psShared")') + assign('PS Own', 'system.IsVar("own")')}]
+                        // (notes whether the script of the setter is waiting when it is executed)
+                        destinations: [{script: assign('PS Active Seen', 'dom.GetObject("PS Set Active").Value()') + assign('PS Own', 'system.IsVar("own")') + assign('PS Seen', 'system.GetSessionVar("psShared")')}]
                     }]
                 });
 
                 await set('PS Set', true);
-                await until(() => value('PS Set Started'), 'true', 5000);
+                await until(() => value('PS Set Active'), 'true', 5000);
                 await set('PS Get', true);
-                // (while the script of the setter is still waiting)
-                await until(() => value('PS Seen'), 'from setter', 2000);
+                await until(() => value('PS Seen'), 'from setter', 10_000);
+                // (executed while the script of the setter was still waiting)
+                (await value('PS Active Seen')).should.equal('true');
                 (await value('PS Own')).should.equal('false');
                 (await exec('Write(system.GetSessionVar("psShared"));')).should.equal('from setter');
             });
