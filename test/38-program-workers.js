@@ -49,7 +49,7 @@ const block = seconds => `string so; string se; system.Exec("sleep ${seconds}", 
 const onTrue = sysvar => [[{sysvar, value: true, trigger: 'update'}]];
 
 describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']', function () {
-    initTest({sim: true, config: {ProgramWorkerThreads: 4, XmlRpcClientTimeout: rpcTimeout}});
+    initTest({sim: true, config: {ProgramWorkerThreads: 4, ScriptVariableScope: 'global', XmlRpcClientTimeout: rpcTimeout}});
 
     describe('worker threads of the programs (ProgramWorkerThreads=4)', function () {
         // added in ReGaHss R1.00.0388.0278
