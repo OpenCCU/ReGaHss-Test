@@ -40,11 +40,17 @@ async function setAnyValue(program, conditions = 1) {
 // "<name> Else"
 async function createAnyValueProgram(name, condition) {
     await createSysvars({[name + ' Then']: 'number', [name + ' Else']: 'number'});
+    // (the value events of the system variables created and set before are
+    // processed asynchronously: one still pending would trigger the new program)
+    await settle();
     await createProgram({
         name: name + ' Prg',
+        // (each trigger counts: a trigger must not cancel the activity of the
+        // trigger before it, which may not have been executed yet when several
+        // events are processed right after each other)
         rules: [
-            {conditions: [[condition]], destinations: [increment(name + ' Then')]},
-            {destinations: [increment(name + ' Else')]}
+            {conditions: [[condition]], destinations: [increment(name + ' Then')], breakOnRestart: false},
+            {destinations: [increment(name + ' Else')], breakOnRestart: false}
         ]
     });
     await setAnyValue(name + ' Prg');
