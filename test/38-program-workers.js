@@ -157,10 +157,14 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                 started = Date.now();
                 await set('PW Go2', true);
                 await called;
+                const requested = Date.now();
                 await until(() => value('PW D Done'), 'true', (rpcTimeout + 10) * 1000);
-                (Date.now() - started).should.be.aboveOrEqual(rpcTimeout * 1000);
-                // (clearly before the simulated interface would have answered)
-                (Date.now() - started).should.be.below((rpcTimeout + 8) * 1000);
+                const done = Date.now();
+                (done - started).should.be.aboveOrEqual(rpcTimeout * 1000);
+                // (given up about XmlRpcClientTimeout after the request was received,
+                // with some tolerance for the following activity and the polling of
+                // its result, long before the simulated interface would have answered)
+                (done - requested).should.be.below((rpcTimeout + 4) * 1000);
                 await waitForRega(new RegExp('XMLRPC \'setValue\': no answer within ' + (rpcTimeout * 1000) + ' ms'), {timeout: 10_000});
                 simulator().interface('HmIP-RF').setValueDelay = 0;
             });
