@@ -195,16 +195,28 @@ dom.GetObject(ID_SYSTEM_VARIABLES).Add(sv.ID());
 sv.ValueType(ivtBinary);
 sv.ValueSubType(istBool);
 sv.State(false);
+object mark = dom.CreateObject(OT_VARDP, "PW Stop Started");
+dom.GetObject(ID_SYSTEM_VARIABLES).Add(mark.ID());
+mark.ValueType(ivtBinary);
+mark.ValueSubType(istBool);
+mark.State(false);
 dom.RTUpdate(0);`);
                 for (const name of ['PW Stop A', 'PW Stop B', 'PW Stop C']) {
                     const program = await instance.exec(programScript({
                         name,
-                        rules: [{conditions: onTrue('PW Stop'), destinations: [{script: block(8)}, {sysvar: 'PW Stop', value: false, delay: 1}]}]
+                        rules: [{conditions: onTrue('PW Stop'), destinations: [{script: 'dom.GetObject("PW Stop Started").State(true);' + block(8)}, {sysvar: 'PW Stop', value: false, delay: 1}]}]
                     }));
                     Number(program.output).should.be.above(0);
                 }
 
                 await instance.exec('dom.GetObject("PW Stop").State(true);');
+                // (a script sets the marker right before it waits for system.Exec())
+                const deadline = Date.now() + 15_000;
+                while ((await instance.exec('Write(dom.GetObject("PW Stop Started").Value());')).output !== 'true') {
+                    Date.now().should.be.below(deadline, 'no script of a program started, last log lines:\n' + instance.tail(20));
+                    await sleep(100);
+                }
+
                 await sleep(1000);
                 const result = await instance.stop({signal: 'SIGTERM', timeout: 30_000});
                 result.killed.should.be.false('ReGaHss did not terminate within 30s, last log lines:\n' + instance.tail(20));
