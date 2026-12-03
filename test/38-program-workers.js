@@ -159,6 +159,8 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                 await called;
                 await until(() => value('PW D Done'), 'true', (rpcTimeout + 10) * 1000);
                 (Date.now() - started).should.be.aboveOrEqual(rpcTimeout * 1000);
+                // (clearly before the simulated interface would have answered)
+                (Date.now() - started).should.be.below((rpcTimeout + 8) * 1000);
                 await waitForRega(new RegExp('XMLRPC \'setValue\': no answer within ' + (rpcTimeout * 1000) + ' ms'), {timeout: 10_000});
                 simulator().interface('HmIP-RF').setValueDelay = 0;
             });
