@@ -42,6 +42,9 @@ Write(c);`));
 
 const unregister = client => exec(`Write(dom.ClientUnregisterPolling(${client}));`);
 const poll = client => exec(`Write(dom.ClientPollData(${client}));`);
+// waits until the poll of the client waits for changes in ReGaHss (logged
+// when it starts waiting), instead of a fixed delay
+const waiting = client => regaInstance().waitFor(new RegExp(`client register ID = ${client}; wait for event max ms`), {timeout: 10_000});
 
 // the clients registered by the tests, unregistered after each test (also
 // after a failed one, so that the next tests find a free client)
@@ -107,7 +110,7 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             const client = await register(`${id('CP Num')} # "," # ${id('CP Bool')}`);
             const start = Date.now();
             const pending = poll(client);
-            await sleep(500);
+            await waiting(client);
             await exec('dom.GetObject("CP Num").State(21.5); dom.GetObject("CP Bool").State(true); dom.GetObject("CP Other").State(7);');
             let data = await pending;
             (Date.now() - start).should.be.below(5000, data);
@@ -196,7 +199,7 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             }
 
             const polls = clients.map(client => poll(client));
-            await sleep(1000);
+            await Promise.all(clients.map(client => waiting(client)));
             // (a script and a page of the web server)
             let start = Date.now();
             (await exec('Write("ok");')).should.equal('ok');
@@ -252,7 +255,7 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             const client = await register(id('CP Num'), 20_000);
             const start = Date.now();
             const pending = poll(client);
-            await sleep(500);
+            await waiting(client);
             (await unregister(client)).should.equal('true');
             (await pending).should.containEql('<error>unknown client</error>');
             (Date.now() - start).should.be.below(5000);
