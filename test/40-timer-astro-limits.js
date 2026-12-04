@@ -275,6 +275,13 @@ dom.RTUpdate(0);
             });
         });
 
+        step('should end the time range from 03:30 at sunrise (not at sunset)', async function () {
+            this.timeout(30_000);
+            // (at 04:00 in the time range: the next trigger time is its end, 15 minutes after sunrise)
+            const id = Number(await exec('Write(dom.GetObject("TL Morning").ID());'));
+            (await next(id)).should.equal(await at(date + ' ' + sunrise) + 900);
+        });
+
         step('should check the time ranges with limits at 22:00', async function () {
             this.timeout(120_000);
             await start(date + ' 22:00:00 CEST');
