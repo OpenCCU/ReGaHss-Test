@@ -521,6 +521,45 @@ Write(r.RuleCondition(0).DestinationObject() # " " # r.RuleSubRule().RuleConditi
         // (like the WebUI does) kept the fields depending on it, e.g. the
         // trigger "on change" for a key, the comparison "greater than" for a
         // logic value or the index of an entry of another value list
+        describe('programs using a system variable or a channel', function () {
+            // the names of the programs in a list of program IDs (as
+            // DPEnumUsagePrograms()/ChnEnumDPUsagePrograms() return it)
+            async function programNames(enumExpression) {
+                const names = await exec('string s; string sNames = ""; foreach (s, ' + enumExpression + ') { sNames = sNames # dom.GetObject(s).Name() # ";"; } Write(sNames);');
+                return names.split(';').filter(Boolean).toSorted();
+            }
+
+            const channel = 'dom.GetObject(dom.GetObject("BidCos-RF.BidCoS-RF:32.PRESS_SHORT").Channel())';
+
+            it('should list the system internal programs using a system variable or a channel, but not count them', async function () {
+                // (the WebUI shows the programs using a system variable, a
+                // device or a channel with these lists, see
+                // https://github.com/OpenCCU/OpenCCU/issues/657)
+                requireRegaVersion(this, 'R1.00.0388.0280');
+                this.timeout(30_000);
+                await createSysvars({'PU Var': 'bool', 'PU Other': 'bool'});
+                const channelCount = async () => Number(await exec('Write(' + channel + '.ChnDPUsageCount());'));
+                const channelCountBefore = await channelCount();
+                // (other programs may use the channel already, also system
+                // internal ones of the test configuration)
+                const channelProgramsBefore = await programNames(channel + '.ChnEnumDPUsagePrograms()');
+                const rules = [{conditions: [[{sysvar: 'PU Var', value: true, trigger: 'change'}]], destinations: [{datapoint: 'BidCos-RF.BidCoS-RF:32.PRESS_SHORT', value: true}]}];
+                await createProgram({name: 'PU Normal', rules});
+                await createProgram({name: 'PU Internal', rules});
+                await createProgram({name: 'PU Unrelated', rules: [{conditions: [[{sysvar: 'PU Other', value: true, trigger: 'change'}]], destinations: [increment('PU Other')]}]});
+                (await exec('Write(dom.GetObject("PU Var").DPUsageCount());')).should.equal('2');
+                (await channelCount()).should.equal(channelCountBefore + 2);
+
+                (await exec('object o = dom.GetObject("PU Internal"); o.Internal(true); Write(o.Internal());')).should.equal('true');
+
+                (await programNames('dom.GetObject("PU Var").DPEnumUsagePrograms()')).should.deepEqual(['PU Internal', 'PU Normal']);
+                (await programNames(channel + '.ChnEnumDPUsagePrograms()')).should.deepEqual([...channelProgramsBefore, 'PU Internal', 'PU Normal'].toSorted());
+                // the usage counts still leave out the system internal programs
+                (await exec('Write(dom.GetObject("PU Var").DPUsageCount());')).should.equal('1');
+                (await channelCount()).should.equal(channelCountBefore + 1);
+            });
+        });
+
         describe('editing conditions and destinations', function () {
             // added in ReGaHss R1.00.0388.0270
             before(function () {
