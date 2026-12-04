@@ -298,5 +298,75 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
         });
     });
 
+    describe('adding and removing the object IDs of a client', function () {
+        // fixed in ReGaHss R1.00.0388.0281
+        // see https://github.com/OpenCCU/OpenCCU/issues/4856
+        before(function () {
+            requireRegaVersion(this, 'R1.00.0388.0281');
+        });
+
+        afterEach(async function () {
+            for (const client of registered) {
+                await unregister(client);
+            }
+
+            registered.clear();
+        });
+
+        it('should count only the object IDs not added already', async function () {
+            this.timeout(30_000);
+            const client = await register('""');
+            (await exec(`
+string num = ${id('CP Num')};
+string bool = ${id('CP Bool')};
+WriteLine(dom.ClientAddObjectIDs(${client}, num));
+WriteLine(dom.ClientAddObjectIDs(${client}, num));
+WriteLine(dom.ClientAddObjectIDs(${client}, num # "," # bool # "," # bool));
+WriteLine(dom.ClientAddObjectIDs(${client}, "sysvars"));
+WriteLine(dom.ClientAddObjectIDs(${client}, "sysvars"));
+Write(dom.ClientRegisteredIDArray(${client}).Count());`)).split('\r\n').should.eql(['1', '0', '1', '1', '0', '2']);
+        });
+
+        it('should remove object IDs, so that their changes are not returned any more', async function () {
+            this.timeout(30_000);
+            const client = await register(`${id('CP Num')} # "," # ${id('CP Bool')}`, 1000);
+            // (the script is continued after the method, which ended it with an error)
+            (await exec(`
+string num = ${id('CP Num')};
+WriteLine(dom.ClientAddObjectIDs(${client}, "sysvars"));
+WriteLine(dom.ClientRemoveObjectIDs(${client}, num));
+WriteLine(dom.ClientRemoveObjectIDs(${client}, num));
+WriteLine(dom.ClientRemoveObjectIDs(${client}, "sysvars"));
+WriteLine(dom.ClientRemoveObjectIDs(${client}, "sysvars"));
+WriteLine(dom.ClientRegisteredIDArray(${client}));
+Write("done");`)).split('\r\n').should.eql(['1', '1', '0', '1', '0', await exec(`Write(${id('CP Bool')});`), 'done']);
+            await exec('dom.GetObject("CP Num").State(11); dom.GetObject("CP Bool").State(false);');
+            await sleep(300);
+            const data = await poll(client);
+            entries(data).map(object => object.dpid).should.eql([await exec(`Write(${id('CP Bool')});`)], data);
+            // (also a list of IDs)
+            (await exec(`Write(dom.ClientRemoveObjectIDs(${client}, ${id('CP Num')} # "," # ${id('CP Bool')}));`)).should.equal('1');
+            (await exec(`Write(dom.ClientRegisteredIDArray(${client}).Count());`)).should.equal('0');
+        });
+
+        it('should return an empty ID array, 0 or false for an invalid client', async function () {
+            this.timeout(30_000);
+            const client = await register(id('CP Num'));
+            (await unregister(client)).should.equal('true');
+            registered.delete(client);
+            for (const invalid of [client, 0]) {
+                // (the ID array of a client returned the object dom, the other methods
+                // returned it as well)
+                (await exec(`
+var a = dom.ClientRegisteredIDArray(${invalid});
+WriteLine(a.VarType() # " " # a.Count());
+WriteLine(dom.ClientAddObjectIDs(${invalid}, ${id('CP Num')}));
+WriteLine(dom.ClientRemoveObjectIDs(${invalid}, ${id('CP Num')}));
+WriteLine(dom.ClientMaxResponseTime(${invalid}) # " " # dom.ClientMinResponseTime(${invalid}) # " " # dom.ClientResponseDelayTime(${invalid}));
+Write(dom.ClientMaxResponseTime(${invalid}, 1000) # " " # dom.ClientMinResponseTime(${invalid}, 0) # " " # dom.ClientResponseDelayTime(${invalid}, 0));`)).split('\r\n').should.eql(['10 0', '0', '0', '0 0 0', 'false false false'], `client ${invalid}`);
+            }
+        });
+    });
+
     cleanupTest();
 });
