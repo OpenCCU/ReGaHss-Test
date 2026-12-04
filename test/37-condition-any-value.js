@@ -154,6 +154,10 @@ dom.RTUpdate(0);
             await createSysvars({
                 'AV Check': 'number', 'AV Check Trigger': 'bool', 'AV Check Then': 'number', 'AV Check Else': 'number'
             });
+            // (the value events of the system variables created before are
+            // processed asynchronously: the one of "AV Check Trigger" (false)
+            // would trigger the new program, executing "else")
+            await settle();
             await createProgram({
                 name: 'AV Check Prg',
                 rules: [
