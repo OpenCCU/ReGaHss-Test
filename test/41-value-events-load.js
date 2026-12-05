@@ -32,7 +32,7 @@ const changesPerScript = 20;
 const counters = () => exec(`string s = ""; integer i = 0; while (i < ${programs}) { if (i > 0) { s = s # ","; } s = s # dom.GetObject("VL Count " # i).Value().ToInteger(); i = i + 1; } Write(s);`);
 
 describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']', function () {
-    initTest({sim: false, config: {ProgramWorkerThreads: 4}});
+    initTest({sim: false, config: {ProgramWorkerThreads: 4}, normalOperation: true});
 
     describe('programs triggered right after their creation while a script sets a variable in a loop', function () {
         // warnings about lost value changes
