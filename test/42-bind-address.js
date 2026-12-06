@@ -1,4 +1,4 @@
-/* global describe, it, before, step */
+/* global describe, it, before */
 /* eslint-disable prefer-arrow-callback, capitalized-comments, max-nested-callbacks, unicorn/no-await-expression-member */
 
 // BindAddress in rega.conf: the HTTP server (HttpListenerPort, 8183) and the
@@ -68,12 +68,15 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             });
 
             it('should listen at 127.0.0.1', async function () {
+                // (each probe of a connection can take up to 3 s)
+                this.timeout(15_000);
                 const {ports} = regaInstance();
                 (await reachable('127.0.0.1', ports.http)).should.be.true('HTTP server not reachable via 127.0.0.1');
                 (await reachable('127.0.0.1', ports.xmlrpc)).should.be.true('XML-RPC server not reachable via 127.0.0.1');
             });
 
             it('should not listen at the other addresses of the host', async function () {
+                this.timeout(15_000);
                 if (!otherAddress) {
                     this.skip();
                 }
@@ -124,7 +127,7 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             }
         }
 
-        step('should listen at all addresses without BindAddress (as before)', async function () {
+        it('should listen at all addresses without BindAddress (as before)', async function () {
             this.timeout(120_000);
             if (!otherAddress) {
                 this.skip();
@@ -138,7 +141,7 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             });
         });
 
-        step('should report an invalid BindAddress and listen at 127.0.0.1 instead', async function () {
+        it('should report an invalid BindAddress and listen at 127.0.0.1 instead', async function () {
             this.timeout(120_000);
             await withInstance('bind-address-invalid', {BindAddress: 'no.address'}, async (instance, started) => {
                 // (the address and port of both servers in the log)
@@ -154,7 +157,7 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             });
         });
 
-        step('should give the interface processes another BindAddress for their events', async function () {
+        it('should give the interface processes another BindAddress for their events', async function () {
             this.timeout(120_000);
             if (!otherAddress) {
                 this.skip();
