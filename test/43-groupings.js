@@ -84,10 +84,11 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                 (await add(groupA, prg)).should.equal('true');
                 (await add(groupA, variable)).should.equal('true');
                 (await add(groupB, prg)).should.equal('true');
+                (await add(groupB, variable)).should.equal('true');
                 // (each object only once)
                 (await add(groupA, prg)).should.equal('true');
                 (await members(groupA)).should.deepEqual([variable, prg].toSorted((a, b) => a - b));
-                (await members(groupB)).should.deepEqual([prg]);
+                (await members(groupB)).should.deepEqual([variable, prg].toSorted((a, b) => a - b));
             });
 
             it('should not add other objects to a group', async function () {
@@ -114,9 +115,10 @@ dom.DeleteObject(loose.ID());`);
             it('should remove a deleted program and system variable from all groups', async function () {
                 await exec(`dom.DeleteObject(${prg});`);
                 (await members(groupA)).should.deepEqual([variable]);
-                (await members(groupB)).should.deepEqual([]);
+                (await members(groupB)).should.deepEqual([variable]);
                 await exec(`dom.DeleteObject(${variable});`);
                 (await members(groupA)).should.deepEqual([]);
+                (await members(groupB)).should.deepEqual([]);
                 // (the groups are kept empty)
                 (await exec('Write(dom.GetObject(ID_GROUPINGS).Count());')).should.equal('2');
             });
@@ -139,13 +141,18 @@ dom.DeleteObject(loose.ID());`);
 
             it('should not change the groups of a program the copy is written back to', async function () {
                 // (as the program editor of the WebUI: the edited copy is written back to the program and deleted)
+                // (the program written back to has a group of its own, which the copied program is not in)
                 const other = await program('GR Other');
+                const groupOther = await createGroup('GR Other Group');
+                await add(groupOther, other);
                 const copy = Number(await exec(`object c = dom.GetObject(${saved.original}).ProgramCopyTo(); Write(c.ID());`));
                 (await members(groupA)).should.containEql(copy);
                 await exec(`object c = dom.GetObject(${copy}); c.ProgramCopyTo(${other}); dom.DeleteObject(${copy});`);
                 (await members(groupA)).should.deepEqual([saved.original, saved.copy].toSorted((a, b) => a - b));
-                (await members(groupA)).should.not.containEql(other);
-                await exec(`dom.DeleteObject(${other});`);
+                (await members(groupB)).should.deepEqual([saved.original, saved.copy].toSorted((a, b) => a - b));
+                // (the program written back to keeps its own group and does not get the groups of the copied program)
+                (await members(groupOther)).should.deepEqual([other]);
+                await exec(`dom.DeleteObject(${other}); dom.DeleteObject(${groupOther});`);
             });
 
             it('should keep the members of a deleted group', async function () {
