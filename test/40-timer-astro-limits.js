@@ -120,18 +120,24 @@ dom.RTUpdate(0);
             // (initializes the time module, which the timer thread may not have
             // done yet after dom.RTUpdate())
             await next(timerId);
-            await exec(`dom.GetObject("TL In Range").State(""); dom.GetObject("TL Check Trigger").State(${index + 1});`);
-            let state = '';
-            const deadline = Date.now() + 5000;
-            while (state === '' && Date.now() < deadline) {
-                await sleep(50);
-                state = await exec('Write(dom.GetObject("TL In Range").Value());');
-            }
-
-            states[name] = state;
+            states[name] = await checkRange(index);
         }
 
         return states;
+    };
+
+    // triggers the check of the program of the time module with the given
+    // index of inRange() and returns its result ("in" or "out")
+    const checkRange = async index => {
+        await exec(`dom.GetObject("TL In Range").State(""); dom.GetObject("TL Check Trigger").State(${index + 1});`);
+        let state = '';
+        const deadline = Date.now() + 5000;
+        while (state === '' && Date.now() < deadline) {
+            await sleep(50);
+            state = await exec('Write(dom.GetObject("TL In Range").Value());');
+        }
+
+        return state;
     };
 
     // added in ReGaHss R1.00.0388.0280
@@ -230,9 +236,10 @@ dom.RTUpdate(0);
             (await next(await createTimer('TL Day', day()))).should.equal(await at(date + ' ' + sunrise));
             (await next(await createTimer('TL Day Not Before', day({CalStartEarliest: hm(6, 30)})))).should.equal(await at(date + ' 06:30:00'));
             (await next(await createTimer('TL Day Not After', day({CalStartLatest: hm(4)})))).should.equal(await at(date + ' 04:00:00'));
-            // (the limit after the offset of the begin: 15 minutes before sunrise)
-            const offset = await createTimer('TL Day Offset', day({CalStartEarliest: hm(4, 40)}));
-            (await exec(`Write(${object(offset)}.CalStartOffset(-900));`)).should.equal('true');
+            // (the limit after the offset of the begin: 15 minutes before sunrise,
+            // set when the time module is created: see 'changed time module' for
+            // an offset changed later)
+            const offset = await createTimer('TL Day Offset', day({CalStartEarliest: hm(4, 40), CalStartOffset: -900}));
             (await next(offset)).should.equal(await at(date + ' 04:40:00'));
         });
 
@@ -312,6 +319,47 @@ dom.RTUpdate(0);
             const id = Number(await exec('Write(dom.GetObject("TL DayEmpty").ID());'));
             const nextSunset = await exec(`Write(system.SunsetTime("%H:%M:%S", ("${nextDate} 12:00:00").ToTime()));`);
             (await next(id)).should.equal(await at(nextDate + ' ' + nextSunset));
+        });
+    });
+
+    describe('changed time module', function () {
+        // (an enabled time module changed by a script after its trigger times
+        // were computed, before the timer thread is reinitialized by
+        // dom.RTUpdate(): Next() and the conditions used the properties before
+        // the change)
+        // fixed in ReGaHss R1.00.0388.0284
+        before(function () {
+            requireRegaVersion(this, 'R1.00.0388.0284');
+        });
+
+        step('should start ReGaHss at 03:00', async function () {
+            this.timeout(60_000);
+            await start(date + ' 03:00:00 CEST');
+        });
+
+        step('should use the changed offset and limits of the begin for Next()', async function () {
+            this.timeout(30_000);
+            const id = await createTimer('TL Changed Next', day({CalStartEarliest: hm(4, 40)}));
+            const tm = object(id);
+            (await next(id)).should.equal(await at(date + ' ' + sunrise));
+            // (15 minutes before sunrise, but not before 04:40)
+            (await exec(`Write(${tm}.CalStartOffset(-900));`)).should.equal('true');
+            (await next(id)).should.equal(await at(date + ' 04:40:00'));
+            // (without the limit: 15 minutes before sunrise)
+            (await exec(`Write(${tm}.CalStartEarliest(-1));`)).should.equal('true');
+            (await next(id)).should.equal(await at(date + ' ' + sunrise) - 900);
+            // (not after 04:00)
+            (await exec(`Write(${tm}.CalStartLatest(${hm(4)}));`)).should.equal('true');
+            (await next(id)).should.equal(await at(date + ' 04:00:00'));
+        });
+
+        step('should check the time range with the changed offset of the begin', async function () {
+            this.timeout(120_000);
+            // (at 03:00 before the time range from sunrise)
+            (await inRange({Changed: day()})).should.eql({Changed: 'out'});
+            // (from 2 hours before sunrise: in the time range)
+            (await exec('Write(dom.GetObject("TL Changed").CalStartOffset(-7200));')).should.equal('true');
+            (await checkRange(0)).should.equal('in');
         });
     });
 
