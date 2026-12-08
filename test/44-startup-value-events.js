@@ -8,9 +8,10 @@
 // change in between was lost (seen as a program not executed in
 // 17-object-model.js with the ASan build).
 // The test restarts ReGaHss with its saved regadom several times and sets the
-// system variable as soon as the HTTP server accepts connections (retried,
-// without waiting for its log line "HTTP server started successfully", which
-// is read too late to hit the time before the registration).
+// system variable as soon as the HTTP server accepts connections (retried
+// while the connection is refused, without waiting for its log line "HTTP
+// server started successfully", which is read too late to hit the time before
+// the registration).
 
 const {
     regaLabel,
@@ -39,7 +40,8 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
     const value = name => exec(`Write(dom.GetObject("${name}").Value());`);
 
     // starts ReGaHss, executes the script as soon as its HTTP server accepts
-    // connections (retried, without waiting for its log line) and waits until it is ready
+    // connections (retried while the connection is refused, without waiting for its log
+    // line) and waits until it is ready
     const start = async (copyRegadom = true, script = '') => {
         if (instance) {
             await instance.stop();
@@ -47,16 +49,27 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
 
         instance = new ReGaInstance({name: 'startup-value-events'});
         instance.copyRegadom = copyRegadom;
+        const state = {done: false, failure: null};
         const ready = instance.start({testFile: __filename}).then(() => instance.ready());
+        // (a failed start, e.g. ReGaHss exited, ends the retries below at once)
+        ready.catch(error => {
+            state.failure = error;
+        });
         if (script) {
             const deadline = Date.now() + 60_000;
-            const state = {done: false};
             while (!state.done) {
+                if (state.failure) {
+                    throw state.failure;
+                }
+
                 try {
                     await instance.exec(script);
                     state.done = true;
                 } catch (error) {
-                    if (Date.now() > deadline) {
+                    // (retried only if the connection was refused, i.e. the script was
+                    // not executed: executing it again after another error, e.g. a lost
+                    // response, could trigger the program again and hide a lost change)
+                    if (error.code !== 'ECONNREFUSED' || Date.now() > deadline) {
                         throw error;
                     }
 
