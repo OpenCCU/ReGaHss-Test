@@ -248,6 +248,10 @@ The fuzzer immediately found an unbounded recursion in `libXmlRpc`: a `system.mu
 
 `test/25-string-encode.js` checks the string methods `HtmlEncode()`, `HtmlEncodeKeepEntities()` and `JsEncode()`, which replace the chains of `Replace()` calls the WebUI uses to escape texts for HTML and JavaScript ([OpenCCU/OpenCCU-Base#419](https://github.com/OpenCCU/OpenCCU-Base/pull/419)): the encoding of single strings (including the character references `HtmlEncodeKeepEntities()` keeps and the ones it does not accept), the encoding of all Latin-1 characters (decoding the HTML result, and evaluating the JavaScript result as string literal in single and double quotes, yields the string again), the equality with the `Replace()` chain of the WebUI, method calls on expressions and the 32 MiB limit of the resulting string. The tests are skipped for ReGaHss versions before R1.00.0388.0271.
 
+### Signal mask of system.Exec() commands
+
+`test/46-exec-signal-mask.js` checks that the commands of `system.Exec()` start with no signal blocked, executed in the foreground as well as in the background (`"... &"`): the commands write their signal mask (`SigBlk` of `/proc/self/status`), and a command executed in the background has to end on `SIGTERM`. Up to R1.00.0388.0284 the commands executed in the background inherited a signal mask with all signals blocked from the intermediate process of the double `fork()` ([OpenCCU/ReGaHss#86](https://github.com/OpenCCU/ReGaHss/pull/86)). The tests are skipped for ReGaHss versions before R1.00.0388.0285.
+
 ## Continuous integration
 
 The [CI workflow](.github/workflows/ci.yml) runs on every push/pull request and nightly. It tests the ReGaHss binaries for `x86_64-linux-gnu`, `i686-linux-gnu`, `aarch64-linux-gnu` and `arm-linux-gnueabihf` (the ARM architectures with qemu) of
