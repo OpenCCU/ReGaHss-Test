@@ -16,6 +16,7 @@
 const {
     regaLabel,
     ReGaInstance,
+    reportWarning,
     requireRegaVersion
 } = require('../lib/helper.js');
 const {programScript, timerScript} = require('../lib/program-builder.js');
@@ -393,6 +394,113 @@ dom.RTUpdate(0);
             const count = async name => (await exec(`Write(dom.GetObject("${name}").Value());`)).split(';').length - 1;
             (await count('TR Range Begun')).should.equal(1);
             (await count('TR Range Ended')).should.equal(1);
+        });
+    });
+
+    describe('timer list built again at a trigger time', function () {
+        // fixed in ReGaHss R1.00.0388.0285
+        before(function () {
+            requireRegaVersion(this, 'R1.00.0388.0285');
+        });
+
+        // (the timer list is built again at the change of the day and by
+        // dom.RTUpdate(), e.g. when a program is saved: a time module whose
+        // trigger time with the random offset was the time the list was built
+        // again, e.g. 00:00:00 at the change of the day, was not added to it
+        // anymore and never triggered again until the list was built again)
+        // see https://github.com/OpenCCU/OpenCCU/issues/4889
+        step('should trigger a time module again after the timer list was built again at its trigger time', async function () {
+            this.timeout(180_000);
+            await exec(`
+object list = dom.GetObject(ID_SYSTEM_VARIABLES);
+object sv = dom.CreateObject(OT_VARDP, "TR Rebuild Executed");
+list.Add(sv.ID());
+sv.ValueType(ivtString);
+sv.ValueSubType(istChar8859);
+sv.State("");
+dom.RTUpdate(0);
+`);
+            // (every 20 seconds, moved by -2 to +2 seconds)
+            const timer = await createTimer('TR Rebuild Periodic', {type: 'periodic', period: 20}, 2);
+            const id = await exec(programScript({
+                name: 'TR Rebuild Program',
+                rules: [{
+                    conditions: [[{timer}]],
+                    destinations: [{script: 'object sv = dom.GetObject("TR Rebuild Executed"); sv.State(sv.Value() # system.Date("%F %T").ToTime().ToInteger() # ";");'}]
+                }]
+            }));
+            Number(id).should.be.above(0, 'program not created: ' + id);
+            await exec('dom.RTUpdate(0);');
+            const nowScript = 'string date = system.Date("%F %T"); integer now = date.ToTime().ToInteger();';
+            const executions = async () => (await exec('Write(dom.GetObject("TR Rebuild Executed").Value());')).split(';').filter(Boolean).map(Number);
+            // (times at which the timer thread built its list again after a
+            // reinitialization: it then logs the time it waits from)
+            const rebuilds = new Set();
+            let reinitialized = false;
+            const untap = instance.log.tap(line => {
+                if (/called Reinizialize \[ThreadFunction\(\):iseRTTimer\.cpp/.test(line)) {
+                    reinitialized = true;
+                    return;
+                }
+
+                const match = /Info: timeLastWakedUp \(([^)]+)\) !/.exec(line);
+                if (match && reinitialized) {
+                    rebuilds.add(match[1]);
+                    reinitialized = false;
+                }
+            });
+            // (the timer list is built again in the second of a trigger time:
+            // retried with the next one if the polling missed it or the timer
+            // thread built its list in a later second, e.g. on a slow system)
+            let trigger = 0;
+            try {
+                for (let i = 0; i < 5 && trigger === 0; i++) {
+                    const expected = await next(timer);
+                    let now = 0;
+                    let date = '';
+                    while (now < expected) {
+                        await sleep(50);
+                        [now, date] = (await exec(`${nowScript} if (now >= ${expected}) { dom.RTUpdate(0); } Write(now # "|" # date);`)).split('|');
+                        now = Number(now);
+                    }
+
+                    if (now === expected) {
+                        const deadline = Date.now() + 5000;
+                        while (!rebuilds.has(date) && Date.now() < deadline) {
+                            await sleep(50);
+                        }
+
+                        if (rebuilds.has(date)) {
+                            trigger = expected;
+                        }
+                    }
+                }
+            } finally {
+                untap();
+            }
+
+            if (trigger === 0) {
+                // (the program is then executed at the trigger times as usual)
+                reportWarning('33-timer-random.js [' + regaLabel + ']: the timer list was not built again in the second of a trigger time, the fix was not tested');
+                return;
+            }
+
+            // (executed once at the trigger time, also not again when the list was built again)
+            await sleep(3000);
+            (await executions()).filter(time => time >= trigger - 2).should.have.length(1);
+            ((await executions()).at(-1) - trigger).should.be.within(0, 2);
+            // (and at the next trigger time)
+            const expected = await next(timer);
+            (expected - trigger).should.be.within(16, 24);
+            const deadline = Date.now() + ((expected - Number(await exec(`${nowScript} Write(now);`)) + 20) * 1000);
+            let executed = [];
+            while (executed.length === 0 && Date.now() < deadline) {
+                await sleep(200);
+                executed = (await executions()).filter(time => time > trigger + 2);
+            }
+
+            executed.length.should.be.above(0, 'program not executed anymore after the timer list was built again at its trigger time ' + trigger);
+            (executed[0] - expected).should.be.within(0, 2);
         });
     });
 
