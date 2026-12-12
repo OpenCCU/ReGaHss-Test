@@ -82,13 +82,14 @@ RUN mkdir -p /opt/regahss-libs \
 # build the preload libraries for the ReGaHss architecture: libfaketime from
 # source (the 32-bit ReGaHss uses the glibc time64 ABI, __clock_gettime64 &
 # co., which is only supported since libfaketime 0.9.13), liblinebuf (line
-# buffered ReGaHss output, see src/linebuf.c) and libtimeshift (clock beyond
-# 2038 for the Y2038 tests, see src/timeshift.c)
+# buffered ReGaHss output, see src/linebuf.c), libtimeshift (clock beyond
+# 2038 for the Y2038 tests, see src/timeshift.c) and libforkcheck (calls of the
+# memory allocator in the child processes of ReGaHss, see src/forkcheck.c)
 FROM node:26-bookworm-slim AS tools
 ARG REGA_ARCH=x86_64-linux-gnu
 ARG LIBFAKETIME_REF=v0.9.13
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-COPY src/linebuf.c src/timeshift.c /src/
+COPY src/linebuf.c src/timeshift.c src/forkcheck.c /src/
 RUN packages=(ca-certificates git make gcc libc6-dev) \
  && case "${REGA_ARCH}" in \
       x86_64-linux-gnu) cc=gcc ;; \
@@ -105,7 +106,8 @@ RUN packages=(ca-certificates git make gcc libc6-dev) \
  && echo "Version ${LIBFAKETIME_REF#v}" >/usr/local/lib/faketime/VERSION \
  && mkdir -p /usr/local/lib/regahss-test \
  && ${cc} -shared -fPIC -O2 -Wall -o /usr/local/lib/regahss-test/liblinebuf.so /src/linebuf.c \
- && ${cc} -shared -fPIC -O2 -Wall -Wno-nonnull-compare -o /usr/local/lib/regahss-test/libtimeshift.so /src/timeshift.c -ldl
+ && ${cc} -shared -fPIC -O2 -Wall -Wno-nonnull-compare -o /usr/local/lib/regahss-test/libtimeshift.so /src/timeshift.c -ldl \
+ && ${cc} -shared -fPIC -O2 -Wall -o /usr/local/lib/regahss-test/libforkcheck.so /src/forkcheck.c
 
 # test environment
 FROM node:26-bookworm-slim
@@ -122,6 +124,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     REGA_LINEBUF_LIB=/usr/local/lib/regahss-test/liblinebuf.so \
     REGA_FAKETIME_LIB=/usr/local/lib/faketime/libfaketime.so.1 \
     REGA_TIMESHIFT_LIB=/usr/local/lib/regahss-test/libtimeshift.so \
+    REGA_FORKCHECK_LIB=/usr/local/lib/regahss-test/libforkcheck.so \
     REGA_DEV_BUILD=${REGA_BINARY:+1}
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN packages=(ca-certificates gdb procps tzdata) \

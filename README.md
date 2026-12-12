@@ -72,13 +72,13 @@ The timer tests (`test/07*-timer-faketime-*.js`) run with a 10 times accelerated
 
 ### Other architectures (aarch64/armhf)
 
-The ReGaHss binaries of OpenCCU-Base for `aarch64-linux-gnu` and `arm-linux-gnueabihf` are tested with the [qemu](https://www.qemu.org/) user mode emulator (`qemu-user-static`). `ReGaInstance` detects the architecture from the ELF header and runs a binary of a foreign architecture through the matching emulator (`REGA_EMULATOR` overrides it, `none` disables it); the preload libraries (line buffering, libfaketime) are built for the architecture of ReGaHss and passed to the emulated process. The docker image installs `qemu-user-static` and the runtime libraries of the architecture; only the prebuilt libraries are supported for the ARM architectures. Emulated runs are several times slower, so the timeouts of the tests are scaled accordingly.
+The ReGaHss binaries of OpenCCU-Base for `aarch64-linux-gnu` and `arm-linux-gnueabihf` are tested with the [qemu](https://www.qemu.org/) user mode emulator (`qemu-user-static`). `ReGaInstance` detects the architecture from the ELF header and runs a binary of a foreign architecture through the matching emulator (`REGA_EMULATOR` overrides it, `none` disables it); the preload libraries (line buffering, libfaketime) are built for the architecture of ReGaHss and passed to the emulated process. The docker image installs `qemu-user-static` and the runtime libraries of the architecture, which the emulator finds in `/` (`QEMU_LD_PREFIX=/` unless set otherwise: with a path prefix qemu translates the absolute paths under a mutex, which a child process forked by ReGaHss for `system.Exec()` could inherit locked, so that it blocked forever at its first `open()`); only the prebuilt libraries are supported for the ARM architectures. Emulated runs are several times slower, so the timeouts of the tests are scaled accordingly.
 
 Images built by the CI for the `master` branch (prebuilt libraries) are published as `ghcr.io/openccu/regahss-test:<arch>-<main|release|commit>`.
 
 ### Natively (disposable environments only)
 
-`scripts/install-regahss.sh` installs ReGaHss to `/bin`, `/etc`, `/www` and `/usr/local/lib/regahss` and therefore must only be used in disposable environments (VM, container). Requires node.js >= 22, [libfaketime](https://github.com/wolfcw/libfaketime) >= 0.9.13 built for the ReGaHss architecture (the 32-bit ReGaHss uses the glibc time64 ABI), the timezone `Europe/Berlin` and a library making the output of ReGaHss line buffered: for `x86_64-linux-gnu` the `libstdbuf.so` of coreutils is used automatically, for the other architectures build `src/linebuf.c` (`gcc -m32 -shared -fPIC -o /usr/local/lib/regahss-test/liblinebuf.so src/linebuf.c`, or with the cross compiler of the target architecture). The ARM binaries additionally need `qemu-user-static` and the runtime libraries of their architecture. The Y2038 tests use `src/timeshift.c` (`REGA_TIMESHIFT_LIB`):
+`scripts/install-regahss.sh` installs ReGaHss to `/bin`, `/etc`, `/www` and `/usr/local/lib/regahss` and therefore must only be used in disposable environments (VM, container). Requires node.js >= 22, [libfaketime](https://github.com/wolfcw/libfaketime) >= 0.9.13 built for the ReGaHss architecture (the 32-bit ReGaHss uses the glibc time64 ABI), the timezone `Europe/Berlin` and a library making the output of ReGaHss line buffered: for `x86_64-linux-gnu` the `libstdbuf.so` of coreutils is used automatically, for the other architectures build `src/linebuf.c` (`gcc -m32 -shared -fPIC -o /usr/local/lib/regahss-test/liblinebuf.so src/linebuf.c`, or with the cross compiler of the target architecture). The ARM binaries additionally need `qemu-user-static` and the runtime libraries of their architecture. The Y2038 tests use `src/timeshift.c` (`REGA_TIMESHIFT_LIB`), `test/45-exec-fork-safety.js` uses `src/forkcheck.c` (`REGA_FORKCHECK_LIB`, built like `src/linebuf.c`):
 
 ```bash
 scripts/fetch-openccu-base.sh https://github.com/OpenCCU/OpenCCU-Base.git main x86_64-linux-gnu /tmp/openccu-base
@@ -100,12 +100,13 @@ sudo env "PATH=$PATH" TZ=Europe/Berlin npm test
 | `REGA_FAKETIME_RATE` | `10` (`1` for 32-bit) | speed of the faked clock for the timer tests (`1`: real time) |
 | `REGA_EMULATOR` | auto | emulator to run ReGaHss with (qemu user mode for foreign architectures, `none` to force native execution) |
 | `REGA_TIMESHIFT_LIB` | auto | preload library shifting the realtime clock (`src/timeshift.c`, used by the Y2038 tests beyond 2038 on 32-bit platforms) |
+| `REGA_FORKCHECK_LIB` | auto | preload library reporting calls of the memory allocator in the child processes of ReGaHss before they execute their command (`src/forkcheck.c`, used by `test/45-exec-fork-safety.js`) |
 | `REGA_FUZZ_ITERATIONS` | `200` | number of fuzzing inputs per interface (`test/21-fuzzing.js`) |
 | `REGA_FUZZ_SEED` | `1` | seed of the fuzzing inputs (reproducible) |
 | `REGA_FUZZ_DIR` | – | directory to save the last fuzzing inputs to if ReGaHss crashes (for reproduction) |
 | `REGA_SOAK_SECONDS` | `30` | duration of the stability/soak test (`test/22-stability.js`) |
 | `REGA_PRELOAD` | – | libraries to preload into the ReGaHss process only (set automatically for `asan`) |
-| `REGA_STOP_SIGNAL` | `KILL` | signal to stop ReGaHss with after each test file (`TERM` for `asan`) |
+| `REGA_STOP_SIGNAL` | `KILL` | signal to stop ReGaHss with after each test file (`TERM` for `asan`); child processes forked by ReGaHss which have not executed their command yet (still a copy of ReGaHss holding its sockets) are killed together with it and reported in the log |
 | `REGA_LOG_DIR` | – | directory to write the output of each ReGaHss instance to (`results/logs` in the docker image) |
 | `REGA_JUNIT_FILE` | – | file to write a JUnit XML report to (`results/junit.xml` in the docker image) |
 | `REGA_WARNINGS_FILE` | – | file to append warnings of the test run to, e.g. known aborts of ReGaHss while stopping it (`results/warnings.md` in the docker image, shown in the summary) |
@@ -244,9 +245,17 @@ The fuzzer immediately found an unbounded recursion in `libXmlRpc`: a `system.mu
 
 `test/23-script-cache.js` checks the caches of the script engine of ReGaHss: `Call()` of functions in `.fn` files together with `system.ClearCache()` and `system.CacheMode()`, `system.ClearCache()` called by cached code itself, and concurrent first requests of a page, which must all return the complete page ([OpenCCU/OpenCCU#2638](https://github.com/OpenCCU/OpenCCU/issues/2638), [OpenCCU/OpenCCU#1467](https://github.com/OpenCCU/OpenCCU/issues/1467)). The required `.fn`/`.htm` files (`test/fixtures/www/cache-test`) are served from a document root of their own (the WebUI files linked plus the fixtures, `ReGaInstance` option `httpDocPath`). The tests are skipped for ReGaHss versions before R1.00.0388.0264.
 
+### Child processes of system.Exec()
+
+`test/45-exec-fork-safety.js` executes commands of `system.Exec()` (with output, with input and in the background) from the scripts of several programs at the same time. ReGaHss runs each command in a child process created with `fork()`, in which only the forking thread exists: until the command is executed, the child process may only call async-signal-safe functions, as a lock another thread held at the time of the `fork()` (e.g. of the memory allocator) stays locked there. The test checks that no command waits for the execution limit, and with `src/forkcheck.c` preloaded into ReGaHss (`ReGaInstance` option `forkcheck`, `forkcheckReport()`) that the child processes do not call the memory allocator before they execute their command (not with a preloaded sanitizer runtime, whose allocator replaces the one of glibc). The tests are skipped for ReGaHss versions before R1.00.0388.0285. Under qemu user mode (aarch64, armhf) they rely on `QEMU_LD_PREFIX=/` (see [Other architectures](#other-architectures-aarch64armhf)), without which a child process sporadically blocked in qemu itself at its first `open()`.
+
 ### String encoding
 
 `test/25-string-encode.js` checks the string methods `HtmlEncode()`, `HtmlEncodeKeepEntities()` and `JsEncode()`, which replace the chains of `Replace()` calls the WebUI uses to escape texts for HTML and JavaScript ([OpenCCU/OpenCCU-Base#419](https://github.com/OpenCCU/OpenCCU-Base/pull/419)): the encoding of single strings (including the character references `HtmlEncodeKeepEntities()` keeps and the ones it does not accept), the encoding of all Latin-1 characters (decoding the HTML result, and evaluating the JavaScript result as string literal in single and double quotes, yields the string again), the equality with the `Replace()` chain of the WebUI, method calls on expressions and the 32 MiB limit of the resulting string. The tests are skipped for ReGaHss versions before R1.00.0388.0271.
+
+### Signal mask of system.Exec() commands
+
+`test/46-exec-signal-mask.js` checks that the commands of `system.Exec()` start with no signal blocked, executed in the foreground as well as in the background (`"... &"`): the commands write their signal mask (`SigBlk` of `/proc/self/status`), and a command executed in the background has to end on `SIGTERM`. Up to R1.00.0388.0284 the commands executed in the background inherited a signal mask with all signals blocked from the intermediate process of the double `fork()` ([OpenCCU/ReGaHss#86](https://github.com/OpenCCU/ReGaHss/pull/86)). The tests are skipped for ReGaHss versions before R1.00.0388.0285.
 
 ## Continuous integration
 
