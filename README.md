@@ -78,7 +78,7 @@ Images built by the CI for the `master` branch (prebuilt libraries) are publishe
 
 ### Natively (disposable environments only)
 
-`scripts/install-regahss.sh` installs ReGaHss to `/bin`, `/etc`, `/www` and `/usr/local/lib/regahss` and therefore must only be used in disposable environments (VM, container). Requires node.js >= 22, [libfaketime](https://github.com/wolfcw/libfaketime) >= 0.9.13 built for the ReGaHss architecture (the 32-bit ReGaHss uses the glibc time64 ABI), the timezone `Europe/Berlin` and a library making the output of ReGaHss line buffered: for `x86_64-linux-gnu` the `libstdbuf.so` of coreutils is used automatically, for the other architectures build `src/linebuf.c` (`gcc -m32 -shared -fPIC -o /usr/local/lib/regahss-test/liblinebuf.so src/linebuf.c`, or with the cross compiler of the target architecture). The ARM binaries additionally need `qemu-user-static` and the runtime libraries of their architecture. The Y2038 tests use `src/timeshift.c` (`REGA_TIMESHIFT_LIB`):
+`scripts/install-regahss.sh` installs ReGaHss to `/bin`, `/etc`, `/www` and `/usr/local/lib/regahss` and therefore must only be used in disposable environments (VM, container). Requires node.js >= 22, [libfaketime](https://github.com/wolfcw/libfaketime) >= 0.9.13 built for the ReGaHss architecture (the 32-bit ReGaHss uses the glibc time64 ABI), the timezone `Europe/Berlin` and a library making the output of ReGaHss line buffered: for `x86_64-linux-gnu` the `libstdbuf.so` of coreutils is used automatically, for the other architectures build `src/linebuf.c` (`gcc -m32 -shared -fPIC -o /usr/local/lib/regahss-test/liblinebuf.so src/linebuf.c`, or with the cross compiler of the target architecture). The ARM binaries additionally need `qemu-user-static` and the runtime libraries of their architecture. The Y2038 tests use `src/timeshift.c` (`REGA_TIMESHIFT_LIB`), `test/45-exec-fork-safety.js` uses `src/forkcheck.c` (`REGA_FORKCHECK_LIB`, built like `src/linebuf.c`):
 
 ```bash
 scripts/fetch-openccu-base.sh https://github.com/OpenCCU/OpenCCU-Base.git main x86_64-linux-gnu /tmp/openccu-base
@@ -100,6 +100,7 @@ sudo env "PATH=$PATH" TZ=Europe/Berlin npm test
 | `REGA_FAKETIME_RATE` | `10` (`1` for 32-bit) | speed of the faked clock for the timer tests (`1`: real time) |
 | `REGA_EMULATOR` | auto | emulator to run ReGaHss with (qemu user mode for foreign architectures, `none` to force native execution) |
 | `REGA_TIMESHIFT_LIB` | auto | preload library shifting the realtime clock (`src/timeshift.c`, used by the Y2038 tests beyond 2038 on 32-bit platforms) |
+| `REGA_FORKCHECK_LIB` | auto | preload library reporting calls of the memory allocator in the child processes of ReGaHss before they execute their command (`src/forkcheck.c`, used by `test/45-exec-fork-safety.js`) |
 | `REGA_FUZZ_ITERATIONS` | `200` | number of fuzzing inputs per interface (`test/21-fuzzing.js`) |
 | `REGA_FUZZ_SEED` | `1` | seed of the fuzzing inputs (reproducible) |
 | `REGA_FUZZ_DIR` | – | directory to save the last fuzzing inputs to if ReGaHss crashes (for reproduction) |
@@ -243,6 +244,10 @@ The fuzzer immediately found an unbounded recursion in `libXmlRpc`: a `system.mu
 ### Script caches
 
 `test/23-script-cache.js` checks the caches of the script engine of ReGaHss: `Call()` of functions in `.fn` files together with `system.ClearCache()` and `system.CacheMode()`, `system.ClearCache()` called by cached code itself, and concurrent first requests of a page, which must all return the complete page ([OpenCCU/OpenCCU#2638](https://github.com/OpenCCU/OpenCCU/issues/2638), [OpenCCU/OpenCCU#1467](https://github.com/OpenCCU/OpenCCU/issues/1467)). The required `.fn`/`.htm` files (`test/fixtures/www/cache-test`) are served from a document root of their own (the WebUI files linked plus the fixtures, `ReGaInstance` option `httpDocPath`). The tests are skipped for ReGaHss versions before R1.00.0388.0264.
+
+### Child processes of system.Exec()
+
+`test/45-exec-fork-safety.js` executes commands of `system.Exec()` (with output, with input and in the background) from the scripts of several programs at the same time. ReGaHss runs each command in a child process created with `fork()`, in which only the forking thread exists: until the command is executed, the child process may only call async-signal-safe functions, as a lock another thread held at the time of the `fork()` (e.g. of the memory allocator) stays locked there. The test checks that no command waits for the execution limit, and with `src/forkcheck.c` preloaded into ReGaHss (`ReGaInstance` option `forkcheck`, `forkcheckReport()`) that the child processes do not call the memory allocator before they execute their command (not with a preloaded sanitizer runtime, whose allocator replaces the one of glibc). The tests are skipped for ReGaHss versions before R1.00.0388.0285 and under qemu user mode (aarch64, armhf), where a child process of a multithreaded program sporadically blocks in qemu itself at its first `open()`/`dup2()`/`close()` (seen with qemu 7.2 of Debian bookworm).
 
 ### String encoding
 
