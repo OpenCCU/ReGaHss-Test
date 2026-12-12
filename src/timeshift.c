@@ -29,7 +29,9 @@
 #include <limits.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/syscall.h>
 #include <sys/time.h>
 #include <time.h>
@@ -79,11 +81,67 @@ static void remember_timer(timer_t id, int realtime)
   pthread_mutex_unlock(&timers_lock);
 }
 
-/* glibc: bit 1 of __wrefs is the clock of the condition variable
- * (0: CLOCK_REALTIME, 1: CLOCK_MONOTONIC) */
+/* Clock of a condition variable: glibc keeps it in a bit of the __wrefs
+ * member of pthread_cond_t (0: CLOCK_REALTIME, 1: CLOCK_MONOTONIC). The
+ * position of __wrefs is not taken from the headers this library is built
+ * with, as the layout of pthread_cond_t differs between glibc builds of the
+ * same version (e.g. the fix of lost wakeups of pthread_cond_wait, glibc bug
+ * 25847, removed __g_refs in front of it, backported to Debian's glibc
+ * 2.36-9+deb12u15), and the headers need not match the glibc the program
+ * runs with (cross compilers, a C library not updated in the runtime
+ * environment). A mismatch makes CLOCK_MONOTONIC condition variables look
+ * like CLOCK_REALTIME ones (or the other way round), whose shifted absolute
+ * timeouts then lie years in the past (or the future). The word and bit are
+ * therefore determined from a CLOCK_REALTIME and a CLOCK_MONOTONIC condition
+ * variable initialized by the glibc in use. */
+#define COND_WORDS (sizeof(pthread_cond_t) / sizeof(unsigned int))
+static size_t cond_clock_word;
+static unsigned int cond_clock_mask;
+static pthread_once_t cond_clock_once = PTHREAD_ONCE_INIT;
+
+static void find_cond_clock(void)
+{
+  pthread_condattr_t attr;
+  pthread_cond_t cond;
+  unsigned int realtime[COND_WORDS], monotonic[COND_WORDS];
+  int found = 0;
+
+  pthread_condattr_init(&attr);
+  pthread_cond_init(&cond, &attr);
+  memcpy(realtime, &cond, sizeof(realtime));
+  pthread_cond_destroy(&cond);
+  pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+  pthread_cond_init(&cond, &attr);
+  memcpy(monotonic, &cond, sizeof(monotonic));
+  pthread_cond_destroy(&cond);
+  pthread_condattr_destroy(&attr);
+
+  for (size_t i = 0; i < COND_WORDS; i++) {
+    unsigned int diff = realtime[i] ^ monotonic[i];
+    if (diff == 0)
+      continue;
+    /* (exactly one bit, set for CLOCK_MONOTONIC) */
+    if (found || (diff & (diff - 1)) != 0 || (monotonic[i] & diff) == 0) {
+      found = 0;
+      break;
+    }
+    cond_clock_word = i;
+    cond_clock_mask = diff;
+    found = 1;
+  }
+
+  if (!found) {
+    fprintf(stderr, "timeshift: cannot determine the clock of condition variables of this glibc\n");
+    abort();
+  }
+}
+
 static int cond_is_realtime(const pthread_cond_t *cond)
 {
-  return (cond->__data.__wrefs & 2) == 0;
+  pthread_once(&cond_clock_once, find_cond_clock);
+  /* (the word is also a reference counter updated by the waiters) */
+  unsigned int word = __atomic_load_n((const unsigned int *) (const void *) cond + cond_clock_word, __ATOMIC_RELAXED);
+  return (word & cond_clock_mask) == 0;
 }
 
 static int (*real_clock_gettime)(clockid_t, struct timespec *);
@@ -141,6 +199,7 @@ __attribute__((constructor)) static void timeshift_init(void)
   real_pthread_mutex_timedlock = next("pthread_mutex_timedlock");
   real_timer_create = next("timer_create");
   real_timer_settime = next("timer_settime");
+  pthread_once(&cond_clock_once, find_cond_clock);
 #if __TIMESIZE == 32
   real_clock_gettime64 = next("__clock_gettime64");
   real_pthread_cond_timedwait64 = next("__pthread_cond_timedwait64");
