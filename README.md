@@ -72,7 +72,7 @@ The timer tests (`test/07*-timer-faketime-*.js`) run with a 10 times accelerated
 
 ### Other architectures (aarch64/armhf)
 
-The ReGaHss binaries of OpenCCU-Base for `aarch64-linux-gnu` and `arm-linux-gnueabihf` are tested with the [qemu](https://www.qemu.org/) user mode emulator (`qemu-user-static`). `ReGaInstance` detects the architecture from the ELF header and runs a binary of a foreign architecture through the matching emulator (`REGA_EMULATOR` overrides it, `none` disables it); the preload libraries (line buffering, libfaketime) are built for the architecture of ReGaHss and passed to the emulated process. The docker image installs `qemu-user-static` and the runtime libraries of the architecture; only the prebuilt libraries are supported for the ARM architectures. Emulated runs are several times slower, so the timeouts of the tests are scaled accordingly.
+The ReGaHss binaries of OpenCCU-Base for `aarch64-linux-gnu` and `arm-linux-gnueabihf` are tested with the [qemu](https://www.qemu.org/) user mode emulator (`qemu-user-static`). `ReGaInstance` detects the architecture from the ELF header and runs a binary of a foreign architecture through the matching emulator (`REGA_EMULATOR` overrides it, `none` disables it); the preload libraries (line buffering, libfaketime) are built for the architecture of ReGaHss and passed to the emulated process. The docker image installs `qemu-user-static` and the runtime libraries of the architecture, which the emulator finds in `/` (`QEMU_LD_PREFIX=/` unless set otherwise: with a path prefix qemu translates the absolute paths under a mutex, which a child process forked by ReGaHss for `system.Exec()` could inherit locked, so that it blocked forever at its first `open()`); only the prebuilt libraries are supported for the ARM architectures. Emulated runs are several times slower, so the timeouts of the tests are scaled accordingly.
 
 Images built by the CI for the `master` branch (prebuilt libraries) are published as `ghcr.io/openccu/regahss-test:<arch>-<main|release|commit>`.
 
@@ -105,7 +105,7 @@ sudo env "PATH=$PATH" TZ=Europe/Berlin npm test
 | `REGA_FUZZ_DIR` | – | directory to save the last fuzzing inputs to if ReGaHss crashes (for reproduction) |
 | `REGA_SOAK_SECONDS` | `30` | duration of the stability/soak test (`test/22-stability.js`) |
 | `REGA_PRELOAD` | – | libraries to preload into the ReGaHss process only (set automatically for `asan`) |
-| `REGA_STOP_SIGNAL` | `KILL` | signal to stop ReGaHss with after each test file (`TERM` for `asan`) |
+| `REGA_STOP_SIGNAL` | `KILL` | signal to stop ReGaHss with after each test file (`TERM` for `asan`); child processes forked by ReGaHss which have not executed their command yet (still a copy of ReGaHss holding its sockets) are killed together with it and reported in the log |
 | `REGA_LOG_DIR` | – | directory to write the output of each ReGaHss instance to (`results/logs` in the docker image) |
 | `REGA_JUNIT_FILE` | – | file to write a JUnit XML report to (`results/junit.xml` in the docker image) |
 | `REGA_WARNINGS_FILE` | – | file to append warnings of the test run to, e.g. known aborts of ReGaHss while stopping it (`results/warnings.md` in the docker image, shown in the summary) |
