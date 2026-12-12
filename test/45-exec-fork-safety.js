@@ -16,16 +16,15 @@
 // the memory allocator in its child processes before they executed their
 // command: this detects the calls independent of whether a child process
 // blocks in this test run.
-// Skipped for ReGaHss running under qemu user mode (aarch64, armhf): there a
-// child process of a multithreaded program sporadically blocks in qemu
-// itself at its first open()/dup2()/close() (on a lock of qemu held by
-// another thread at the time of the fork(), seen with qemu 7.2 of Debian
-// bookworm), which the many child processes of this test hit often.
+// Under qemu user mode (aarch64, armhf) the test relies on ReGaInstance
+// running the emulator with QEMU_LD_PREFIX=/: with a path prefix a child
+// process sporadically blocked in qemu itself at its first open() (on the
+// mutex of the path translation of qemu, held by another thread at the time
+// of the fork()), which the many child processes of this test hit often.
 
 const {
     regaLabel,
     regaPreload,
-    regaEmulator,
     initTest,
     cleanupTest,
     requireRegaVersion,
@@ -43,20 +42,15 @@ const rounds = 10;
 
 describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']', function () {
     // (scripts of different programs are executed at the same time with
-    // local variables, see 39-program-scripts-parallel.js; the tests are
-    // skipped under qemu user mode, see above)
+    // local variables, see 39-program-scripts-parallel.js)
     initTest({
-        sim: false, normalOperation: true, forkcheck: !regaEmulator, config: {ProgramWorkerThreads: 4, ScriptVariableScope: 'local'}
+        sim: false, normalOperation: true, forkcheck: true, config: {ProgramWorkerThreads: 4, ScriptVariableScope: 'local'}
     });
 
     describe('commands of system.Exec() executed by several scripts at the same time', function () {
         // fixed in ReGaHss R1.00.0388.0285
         before(function () {
             requireRegaVersion(this, 'R1.00.0388.0285');
-            // (see above)
-            if (regaEmulator) {
-                this.skip();
-            }
         });
 
         it('should create the programs', async function () {
