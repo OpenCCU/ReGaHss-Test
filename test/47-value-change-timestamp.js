@@ -6,9 +6,17 @@
 // value. Unlike Timestamp() it does not move when the same value is written
 // again (e.g. cyclic status messages of a device or a script setting a system
 // variable again), and unlike LastChangeTimestamp() (the time the previous
-// value was last written) it is the time of the change itself. The first
+// value was last written) it is the time of the change itself. A change of an
+// unknown value is no change, so it stays 0 until the value changes: the first
 // value of a data point (e.g. the value of a system variable restored at the
-// start of ReGaHss) is no change: until the value changes, it is 0.
+// start of ReGaHss) and, for a device data point, every value before the first
+// value reported by its interface (event), e.g. a value read by getValue after
+// a reboot, which may be a default of the interface process.
+//
+// EventTimestamp()/EventTimestampSeconds(): the time of the last value
+// reported by the interface (event), 0 as long as none was reported since the
+// start (e.g. for a "pending" state of device values after a reboot), always 0
+// for system variables.
 
 const {
     regaLabel,
@@ -29,14 +37,17 @@ const sleep = ms => new Promise(resolve => {
 // (the timestamps have a resolution of one second)
 const nextSecond = () => sleep(1100);
 
-// the timestamps of an object as "Timestamp|LastChange|ValueChange" (seconds),
-// plus whether ValueChangeTimestamp() and ValueChangeTimestampSeconds() match
+// the timestamps of an object (seconds), checking that the time values of
+// ValueChangeTimestamp() and EventTimestamp() match their seconds
 const timestamps = async object => {
     const output = await exec(`object o = ${object};
-Write(o.TimestampSeconds() # "|" # o.LastChangeTimestampSeconds() # "|" # o.ValueChangeTimestampSeconds() # "|" # (o.ValueChangeTimestamp().ToInteger() == o.ValueChangeTimestampSeconds()));`);
-    const [timestamp, lastChange, valueChange, match] = output.split('|');
-    match.should.equal('true', 'ValueChangeTimestamp() differs from ValueChangeTimestampSeconds(): ' + output);
-    return {timestamp: Number(timestamp), lastChange: Number(lastChange), valueChange: Number(valueChange)};
+Write(o.TimestampSeconds() # "|" # o.LastChangeTimestampSeconds() # "|" # o.ValueChangeTimestampSeconds() # "|" # o.EventTimestampSeconds() # "|" # (o.ValueChangeTimestamp().ToInteger() == o.ValueChangeTimestampSeconds()) # "|" # (o.EventTimestamp().ToInteger() == o.EventTimestampSeconds()));`);
+    const [timestamp, lastChange, valueChange, event, valueChangeMatch, eventMatch] = output.split('|');
+    valueChangeMatch.should.equal('true', 'ValueChangeTimestamp() differs from ValueChangeTimestampSeconds(): ' + output);
+    eventMatch.should.equal('true', 'EventTimestamp() differs from EventTimestampSeconds(): ' + output);
+    return {
+        timestamp: Number(timestamp), lastChange: Number(lastChange), valueChange: Number(valueChange), event: Number(event)
+    };
 };
 
 const sysvar = name => `dom.GetObject(ID_SYSTEM_VARIABLES).Get(${JSON.stringify(name)})`;
@@ -58,15 +69,16 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             const output = await exec(`string id;
 foreach (id, dom.GetObject(ID_SYSTEM_VARIABLES).EnumUsedIDs()) {
   object o = dom.GetObject(id);
-  WriteLine(o.Name() # "|" # o.TimestampSeconds() # "|" # o.ValueChangeTimestampSeconds());
+  WriteLine(o.Name() # "|" # o.TimestampSeconds() # "|" # o.ValueChangeTimestampSeconds() # "|" # o.EventTimestampSeconds());
 }`);
             const lines = output.trim().split(/\r?\n/).map(line => line.split('|'));
             lines.length.should.be.above(0);
             // (also for the variables which got a value at the start, e.g.
             // ${sysVarPresence}, which is set twice)
             lines.filter(([, timestamp]) => Number(timestamp) > 0).length.should.be.above(0);
-            for (const [name, , valueChange] of lines) {
+            for (const [name, , valueChange, event] of lines) {
                 valueChange.should.equal('0', name);
+                event.should.equal('0', name);
             }
         });
 
@@ -84,8 +96,10 @@ foreach (id, dom.GetObject(ID_SYSTEM_VARIABLES).EnumUsedIDs()) {
         it('should set the value change time on a change of the value', async function () {
             await nextSecond();
             await exec(`${sysvar('VCT Number')}.State(1);`);
-            const {timestamp, valueChange} = await timestamps(sysvar('VCT Number'));
+            const {timestamp, valueChange, event} = await timestamps(sysvar('VCT Number'));
             valueChange.should.equal(timestamp);
+            // (no interface)
+            event.should.equal(0);
         });
 
         it('should keep the value change time when the same value is written again', async function () {
@@ -120,6 +134,19 @@ foreach (id, dom.GetObject(ID_SYSTEM_VARIABLES).EnumUsedIDs()) {
     });
 
     describe('device data points', function () {
+        // the value of the simulated interface without an event (getValue)
+        const setInterfaceValue = value => hmip().setDeviceValue(contact + ':1', 'STATE', value, false);
+        // an event of the contact, waiting until ReGaHss has processed it
+        const event = async value => {
+            const before = await timestamps(state);
+            await hmip().event(contact + ':1', 'STATE', value);
+            await until(async () => {
+                const {event} = await timestamps(state);
+                return event > before.event;
+            }, true);
+            return timestamps(state);
+        };
+
         it('should create the HmIP contact', async function () {
             this.timeout(30_000);
             const result = await hmip().addDevices(fixtureDevice('HmIP-RF', contact));
@@ -127,26 +154,55 @@ foreach (id, dom.GetObject(ID_SYSTEM_VARIABLES).EnumUsedIDs()) {
             await until(() => exec(`Write(${state}.IsTypeOf(OT_DP));`), 'true', 20_000);
         });
 
-        it('should set the value change time on a changed event and keep it on cyclic events with the same value', async function () {
-            this.timeout(30_000);
-            await hmip().event(contact + ':1', 'STATE', 0);
-            await until(() => exec(`Write(${state}.Value());`), '0');
+        it('should have no event time and no value change time for a value read by getValue', async function () {
+            setInterfaceValue(0);
+            const output = await exec(`Write(${state}.State());`);
+            output.should.equal('0');
+            const {timestamp, valueChange, event} = await timestamps(state);
+            timestamp.should.be.above(0);
+            event.should.equal(0);
+            valueChange.should.equal(0);
+        });
+
+        it('should set the event time, but no value change time, on the first event with another value than the one read', async function () {
+            this.timeout(10_000);
             await nextSecond();
-            await hmip().event(contact + ':1', 'STATE', 1);
-            await until(() => exec(`Write(${state}.Value());`), '1');
-            const opened = await timestamps(state);
-            opened.valueChange.should.equal(opened.timestamp);
+            const reported = await event(1);
+            reported.event.should.equal(reported.timestamp);
+            reported.valueChange.should.equal(0);
+        });
+
+        it('should keep the value change time at 0 on cyclic events with the same value', async function () {
+            this.timeout(10_000);
+            await nextSecond();
+            const cyclic = await event(1);
+            cyclic.event.should.equal(cyclic.timestamp);
+            cyclic.valueChange.should.equal(0);
+        });
+
+        it('should set the value change time on a changed event', async function () {
+            this.timeout(10_000);
+            await nextSecond();
+            const changed = await event(0);
+            changed.valueChange.should.equal(changed.timestamp);
+            changed.event.should.equal(changed.timestamp);
+        });
+
+        it('should keep the value change time on cyclic events with the same value and reads', async function () {
+            this.timeout(15_000);
+            const changed = await timestamps(state);
             for (let index = 0; index < 2; index++) {
                 await nextSecond();
-                const previous = await timestamps(state);
-                await hmip().event(contact + ':1', 'STATE', 1);
-                await until(async () => {
-                    const {timestamp} = await timestamps(state);
-                    return timestamp > previous.timestamp;
-                }, true);
-                const {valueChange} = await timestamps(state);
-                valueChange.should.equal(opened.valueChange);
+                const cyclic = await event(0);
+                cyclic.event.should.be.above(changed.event);
+                cyclic.valueChange.should.equal(changed.valueChange);
             }
+
+            await nextSecond();
+            const output = await exec(`Write(${state}.State());`);
+            output.should.equal('0');
+            const read = await timestamps(state);
+            read.valueChange.should.equal(changed.valueChange);
         });
     });
 
