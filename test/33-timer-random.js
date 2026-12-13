@@ -449,13 +449,34 @@ dom.RTUpdate(0);
                     reinitialized = false;
                 }
             });
+            // (the next trigger time after the current second: the timer list
+            // holds only the trigger times after the second it was built in,
+            // so that a trigger time in the second the time module was created
+            // in, which Next() still returns in this second, is not in it and
+            // is not triggered, as for a program saved in the second of its
+            // trigger time; the list must have been built before the trigger
+            // time to test building it again at it)
+            const nextAfterNow = async () => {
+                for (let i = 0; i < 50; i++) {
+                    const [expected, now] = (await exec(`${nowScript} Write(${object(timer)}.Next().ToInteger() # "|" # now);`)).split('|').map(Number);
+                    expected.should.be.above(0, 'no next trigger time');
+                    if (expected > now) {
+                        return expected;
+                    }
+
+                    await sleep(100);
+                }
+
+                throw new Error('no next trigger time after the current second');
+            };
+
             // (the timer list is built again in the second of a trigger time:
             // retried with the next one if the polling missed it or the timer
             // thread built its list in a later second, e.g. on a slow system)
             let trigger = 0;
             try {
                 for (let i = 0; i < 5 && trigger === 0; i++) {
-                    const expected = await next(timer);
+                    const expected = await nextAfterNow();
                     let now = 0;
                     let date = '';
                     while (now < expected) {
@@ -485,10 +506,19 @@ dom.RTUpdate(0);
                 return;
             }
 
-            // (executed once at the trigger time, also not again when the list was built again)
+            // (executed once at the trigger time, also not again when the list
+            // was built again: its destination script may only run some seconds
+            // later on a slow system, e.g. with ASan or emulated)
+            const around = async () => (await executions()).filter(time => time >= trigger - 2);
+            const executedDeadline = Date.now() + 10_000;
+            while ((await around()).length === 0 && Date.now() < executedDeadline) {
+                await sleep(200);
+            }
+
             await sleep(3000);
-            (await executions()).filter(time => time >= trigger - 2).should.have.length(1);
-            ((await executions()).at(-1) - trigger).should.be.within(0, 2);
+            const executedAround = await around();
+            executedAround.should.have.length(1, `program executed at [${executedAround.join(', ')}] instead of once at the trigger time ${trigger}`);
+            (executedAround[0] - trigger).should.be.within(0, 2);
             // (and at the next trigger time)
             const expected = await next(timer);
             (expected - trigger).should.be.within(16, 24);
