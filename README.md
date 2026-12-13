@@ -257,6 +257,15 @@ The fuzzer immediately found an unbounded recursion in `libXmlRpc`: a `system.mu
 
 `test/46-exec-signal-mask.js` checks that the commands of `system.Exec()` start with no signal blocked, executed in the foreground as well as in the background (`"... &"`): the commands write their signal mask (`SigBlk` of `/proc/self/status`), and a command executed in the background has to end on `SIGTERM`. Up to R1.00.0388.0284 the commands executed in the background inherited a signal mask with all signals blocked from the intermediate process of the double `fork()` ([OpenCCU/ReGaHss#86](https://github.com/OpenCCU/ReGaHss/pull/86)). The tests are skipped for ReGaHss versions before R1.00.0388.0285.
 
+### Time of the last value change and of the last event
+
+`test/47-value-change-timestamp.js` checks the datapoint functions `ValueChangeTimestamp()`/`ValueChangeTimestampSeconds()` (since when a datapoint has its current value, [OpenCCU/OpenCCU-Base#495](https://github.com/OpenCCU/OpenCCU-Base/issues/495)) and `EventTimestamp()`/`EventTimestampSeconds()` (the time of the last value reported by the interface of a device, [OpenCCU/OpenCCU#4608](https://github.com/OpenCCU/OpenCCU/issues/4608)):
+
+- System variables: the value change time is 0 after the start, also for variables set more than once at the start, e.g. `${sysVarPresence}`, and for a new variable until its value changes. After a change it is the time of the change. It stays the same when the same value is written again, whereas `Timestamp()` moves. `LastChangeTimestamp()` keeps its meaning (the time the previous value was last written). The event time is always 0.
+- Device datapoints (simulated HmIP contact): a value read by `getValue` gets neither an event time nor a value change time. The first event, with a value different from the one read, sets the event time but is no change, as the value read before may be a default of the interface after a reboot. Cyclic events with the same value move the event time only. A changed event sets the value change time, which further cyclic events and reads keep.
+
+The tests are skipped for ReGaHss versions before R1.00.0388.0286.
+
 ## Continuous integration
 
 The [CI workflow](.github/workflows/ci.yml) runs on every push/pull request and nightly. It tests the ReGaHss binaries for `x86_64-linux-gnu`, `i686-linux-gnu`, `aarch64-linux-gnu` and `arm-linux-gnueabihf` (the ARM architectures with qemu) of
