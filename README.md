@@ -266,6 +266,10 @@ The fuzzer immediately found an unbounded recursion in `libXmlRpc`: a `system.mu
 
 The tests are skipped for ReGaHss versions before R1.00.0388.0286.
 
+### Memory of the variables in the response of /rega.exe
+
+`test/48-script-variable-memory.js` checks that the resident memory of ReGaHss does not grow with requests of `/rega.exe` whose script variables hold long strings (64 KiB) with characters ReGaHss escapes for the XML of the response (`<`, `>`, `&`, `"`, `'`, each on its own and as HTML), e.g. a client polling an HTML text of a system variable: 300 requests per string after a warmup must not grow the RSS by 8 MiB or more (the limit of the soak test). Plain text and the HTML string written with `Write()` instead of a script variable are checked as well, and each string has to be returned unchanged. From R1.00.0388.0265 to R1.00.0388.0286 the memory of such a value was lost with each request, about 19 MiB per 300 requests ([OpenCCU/OpenCCU#4899](https://github.com/OpenCCU/OpenCCU/issues/4899)). The growth is not checked with a preloaded sanitizer runtime (see [Stability](#stability)), and the tests are skipped for ReGaHss versions before R1.00.0388.0287. From this version on, the load of the soak test `test/22-stability.js` also includes such a string in a script variable.
+
 ## Continuous integration
 
 The [CI workflow](.github/workflows/ci.yml) runs on every push/pull request and nightly. It tests the ReGaHss binaries for `x86_64-linux-gnu`, `i686-linux-gnu`, `aarch64-linux-gnu` and `arm-linux-gnueabihf` (the ARM architectures with qemu) of

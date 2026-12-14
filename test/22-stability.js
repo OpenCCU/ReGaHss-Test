@@ -12,6 +12,8 @@ const {
     regaLabel,
     regaEmulator,
     regaPreload,
+    regaVersion,
+    compareRegaVersions,
     indent,
     initTest,
     cleanupTest,
@@ -28,6 +30,15 @@ const soakSeconds = Number(process.env.REGA_SOAK_SECONDS || 30);
 // (emulated ReGaHss is slower, fewer iterations per second)
 const slowdown = regaEmulator ? 4 : 1;
 
+// a long HTML string in a script variable, which ReGaHss returns XML escaped
+// in the response of /rega.exe (like clients polling HTML texts of system
+// variables); up to R1.00.0388.0286 its memory was lost with each request
+// (https://github.com/OpenCCU/OpenCCU/issues/4899, see also
+// test/48-script-variable-memory.js)
+const htmlVersion = regaVersion();
+const htmlLoad = Boolean(htmlVersion) && compareRegaVersions(htmlVersion, 'R1.00.0388.0287') >= 0;
+const html = '<span style="color: red">12.02.2027 13:00-14:00 Termin &amp; Info</span><br>'.repeat(256);
+
 // one round of load: scripts, a system variable change triggering a program
 // and a device event triggering a program (Key1 of the test regadom)
 async function load(iteration) {
@@ -38,6 +49,10 @@ object sv = dom.GetObject("Soak Number");
 sv.State(sv.Value() + 1);
 string ids = dom.GetObject(ID_DEVICES).EnumUsedIDs();
 WriteLine(s # " " # n # " " # system.Date("%F %T"));`);
+    if (htmlLoad) {
+        await exec(`string html = "${html.replaceAll('"', String.raw`\"`)}";`);
+    }
+
     await set('Soak Trigger', iteration % 2 === 0);
     await simulator().interface('BidCos-RF').event('BidCoS-RF:1', 'PRESS_SHORT', true);
 }
