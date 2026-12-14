@@ -23,11 +23,17 @@ const {
 
 require('should');
 
-// requests per variant (after a warmup) and length of the strings: with the
+// requests per round (after a warmup) and length of the strings: with the
 // leak each request lost about the length of the string, i.e. ~19 MiB for
-// 300 requests of 64 KiB, far above the limit of the growth
+// 300 requests of 64 KiB in every round, far above the limit of the growth
 const requests = 300;
 const warmup = 20;
+// The resident memory also grows once in steps which are no leak, e.g. when
+// ReGaHss starts another thread or (emulated by qemu) when qemu enlarges its
+// own heap and buffers: ~2-5 MiB natively and under qemu, up to 8.3 MiB on a
+// busy runner, which hit the first variant measured. A leak grows the memory
+// in every round, so the smallest growth of several rounds is checked.
+const rounds = 2;
 const length = 64 * 1024;
 // (same limit as the soak test, test/22-stability.js)
 const limitKiB = 8192;
@@ -68,10 +74,10 @@ function regaLiteral(string) {
 
 /**
  * Runs a script repeatedly and returns the growth of the resident memory of
- * ReGaHss after a warmup.
+ * ReGaHss in each round of requests after a warmup.
  *
  * @param {string} script - script to run
- * @returns {Promise<number>} growth in KiB
+ * @returns {Promise<number[]>} growth of each round in KiB
  */
 async function rssGrowth(script) {
     const instance = regaInstance();
@@ -79,17 +85,37 @@ async function rssGrowth(script) {
         await rega.exec(script);
     }
 
-    const before = instance.resourceUsage();
-    for (let i = 0; i < requests; i++) {
-        await rega.exec(script);
+    const growth = [];
+    let before = instance.resourceUsage();
+    for (let round = 0; round < rounds; round++) {
+        for (let i = 0; i < requests; i++) {
+            await rega.exec(script);
+        }
+
+        const after = instance.resourceUsage();
+        if (!before || !after) {
+            throw new Error('ReGaHss is not running anymore');
+        }
+
+        growth.push(after.rss - before.rss);
+        before = after;
     }
 
-    const after = instance.resourceUsage();
-    if (!before || !after) {
-        throw new Error('ReGaHss is not running anymore');
-    }
+    return growth;
+}
 
-    return after.rss - before.rss;
+/**
+ * Checks that the resident memory of ReGaHss does not grow with the requests
+ * of a script: the smallest growth of the rounds has to stay below the limit.
+ *
+ * @param {object} context - mocha context of the test
+ * @param {string} script - script to run
+ */
+async function checkGrowth(context, script) {
+    const growth = await rssGrowth(script);
+    const smallest = Math.min(...growth);
+    context.test.title += ` (${growth.join(' / ')} KiB)`;
+    smallest.should.be.below(limitKiB, `resident memory grew by ${growth.join(' / ')} KiB in ${rounds} rounds of ${requests} requests each (memory leak)`);
 }
 
 describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']', function () {
@@ -119,17 +145,15 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                 objects.k.should.equal(value);
             });
 
-            it(`should not grow with ${requests} requests holding the string of "${name}" in a script variable`, async function () {
+            it(`should not grow with ${rounds} x ${requests} requests holding the string of "${name}" in a script variable`, async function () {
                 // (not checked with a preloaded sanitizer runtime: ASan keeps
                 // freed memory in its quarantine, so the RSS grows by design)
                 if (regaPreload) {
                     this.skip();
                 }
 
-                this.timeout(120_000 * slowdown);
-                const growth = await rssGrowth(`string k = dom.GetObject(${JSON.stringify(name)}).Value();`);
-                this.test.title += ` (${growth} KiB)`;
-                growth.should.be.below(limitKiB, `resident memory grew by ${growth} KiB with ${requests} requests (memory leak)`);
+                this.timeout(120_000 * rounds * slowdown);
+                await checkGrowth(this, `string k = dom.GetObject(${JSON.stringify(name)}).Value();`);
             });
         }
 
@@ -138,10 +162,8 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                 this.skip();
             }
 
-            this.timeout(120_000 * slowdown);
-            const growth = await rssGrowth('Write(dom.GetObject("Memory HTML").Value());');
-            this.test.title += ` (${growth} KiB)`;
-            growth.should.be.below(limitKiB, `resident memory grew by ${growth} KiB with ${requests} requests (memory leak)`);
+            this.timeout(120_000 * rounds * slowdown);
+            await checkGrowth(this, 'Write(dom.GetObject("Memory HTML").Value());');
         });
     });
 
