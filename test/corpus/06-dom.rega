@@ -47,6 +47,15 @@ VarBool1 type=2/2 value=false unit=
 VarEnum1 type=16/29 value=0 unit=
 VarNum1 type=4/0 value=0.000000 unit=
 VarString1 type=20/11 value=??? unit=
+---- output [>=R1.00.0388.0287]
+${sysVarAlarmZone1} type=2/6 value=false unit=
+${sysVarPresence} type=2/2 value=true unit=
+DutyCycle type=4/0 value=0.000000 unit=%
+VarAlarm1 type=2/6 value=false unit=
+VarBool1 type=2/2 value=false unit=
+VarEnum1 type=16/29 value=0 unit=
+VarNum1 type=4/0 value=0.000000 unit=
+VarString1 type=20/11 value=??? unit=
 ----
 
 #### get objects by name and id
