@@ -13,8 +13,10 @@ const {
     regaLabel,
     initTest,
     cleanupTest,
-    regaInstance
+    regaInstance,
+    regaVersion
 } = require('../lib/helper.js');
+const {compareRegaVersions} = require('../lib/version.js');
 const {programScript} = require('../lib/program-builder.js');
 const {until} = require('../lib/script-helpers.js');
 
@@ -94,6 +96,22 @@ const expectedSysvars = (values = {}) => [
     'OM Enum|VARDP|16|29|enum info||0|1|||rot;gelb;grün|' + (values.enum ?? '0') + '|true',
     'OM String|VARDP|20|11|string info||0|1||||' + (values.string ?? '???') + '|true'
 ].join('\r\n') + '\r\n';
+
+// value of an alarm variable not triggered since its creation or the start of
+// ReGaHss: an empty string up to R1.00.0388.0286, "not triggered" (false) since
+// R1.00.0388.0287 (OpenCCU/OpenCCU#4901). A development build (REGA_DEV_BUILD=1,
+// e.g. of a ReGaHss pull request) reports the version of the last release but
+// may already contain the change, so both values are accepted for it.
+const untriggeredAlarmValues = () => {
+    if (compareRegaVersions(regaVersion(), 'R1.00.0388.0287') >= 0) {
+        return ['false'];
+    }
+
+    return process.env.REGA_DEV_BUILD === '1' ? ['', 'false'] : [''];
+};
+
+// the expected properties for each accepted value of the untriggered alarm
+const expectedSysvarsUntriggered = (values = {}) => untriggeredAlarmValues().map(alarm => expectedSysvars({...values, alarm}));
 
 // rooms and functions with a channel (see rooms.fn, functions.fn, channels.fn)
 const enums = `
@@ -176,7 +194,7 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             it('should create system variables of all types', async function () {
                 await rega.exec(sysvars);
                 const {output} = await rega.exec(sysvarProperties);
-                output.should.equal(expectedSysvars());
+                expectedSysvarsUntriggered().should.containEql(output);
             });
 
             it('should create a second object with the same name (names are not unique)', async function () {
@@ -255,10 +273,11 @@ dom.GetObject("OM String").State("Grüße");
         describe('persisted objects', function () {
             it('should have kept the system variables and their values (except the alarm state)', async function () {
                 const {output} = await rega.exec(sysvarProperties);
-                // (records the behaviour: the state of alarm variables is not restored)
-                output.should.equal(expectedSysvars({
-                    bool: 'true', alarm: '', number: '20.000000', enum: '2', string: 'normal'
-                }));
+                // (records the behaviour: the state of alarm variables is not
+                // restored, they start as not triggered)
+                expectedSysvarsUntriggered({
+                    bool: 'true', number: '20.000000', enum: '2', string: 'normal'
+                }).should.containEql(output);
             });
 
             it('should have kept the rooms and functions', async function () {

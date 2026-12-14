@@ -17,6 +17,12 @@
 // reported by the interface (event), 0 as long as none was reported since the
 // start (e.g. for a "pending" state of device values after a reboot), always 0
 // for system variables.
+//
+// Alarm variables: their value is not saved, they start as not triggered
+// (false) after the start of ReGaHss and when they are created, so that their
+// first trigger is a value change (OpenCCU/OpenCCU#4901). Up to
+// R1.00.0388.0286 their value was an empty string until the first trigger, so
+// LastValue() and ValueChangeTimestamp() stayed empty/0 after it.
 
 const {
     regaLabel,
@@ -130,6 +136,82 @@ foreach (id, dom.GetObject(ID_SYSTEM_VARIABLES).EnumUsedIDs()) {
             await exec(`${sysvar('VCT Bool')}.State(true);`);
             const output = await exec(`object o = ${sysvar('VCT Bool')}; Write(o.ValueChangeTimestamp() == o.Timestamp());`);
             output.should.equal('true');
+        });
+    });
+
+    describe('alarm variables', function () {
+        // fixed in ReGaHss R1.00.0388.0287
+        before(function () {
+            requireRegaVersion(this, 'R1.00.0388.0287');
+        });
+
+        // value, type of the value (1: boolean), last value and alarm state
+        const alarmValue = object => exec(`object o = ${object}; Write(o.Value() # "|" # o.Value().VarType() # "|" # o.LastValue() # "|" # o.AlState());`);
+        // triggers an alarm, waiting until its state is set
+        const trigger = async object => {
+            await exec(`${object}.State(true);`);
+            await until(() => exec(`Write(${object}.AlState());`), '1');
+        };
+
+        let started;
+
+        it('should start an alarm variable of the regadom as not triggered', async function () {
+            const output = await alarmValue(sysvar('VarAlarm1'));
+            output.should.equal('false|1||0');
+            started = await timestamps(sysvar('VarAlarm1'));
+            started.timestamp.should.be.above(0);
+            started.valueChange.should.equal(0);
+        });
+
+        it('should set the value change time on the first trigger after the start', async function () {
+            await nextSecond();
+            await trigger(sysvar('VarAlarm1'));
+            const output = await alarmValue(sysvar('VarAlarm1'));
+            output.should.equal('true|1|false|1');
+            const {timestamp, lastChange, valueChange} = await timestamps(sysvar('VarAlarm1'));
+            valueChange.should.equal(timestamp);
+            valueChange.should.be.above(started.timestamp);
+            // (the last write of "not triggered", i.e. the start)
+            lastChange.should.equal(started.timestamp);
+        });
+
+        it('should set the value change time on the receipt', async function () {
+            const triggered = await timestamps(sysvar('VarAlarm1'));
+            await nextSecond();
+            await exec(`${sysvar('VarAlarm1')}.AlReceipt();`);
+            const output = await alarmValue(sysvar('VarAlarm1'));
+            output.should.equal('false|1|true|2');
+            const {timestamp, valueChange} = await timestamps(sysvar('VarAlarm1'));
+            valueChange.should.equal(timestamp);
+            valueChange.should.be.above(triggered.valueChange);
+        });
+
+        it('should create a new alarm variable as not triggered', async function () {
+            // (like ::SaveSysVar in /www/rega/esp/system.fn)
+            await exec(`object sv = dom.CreateObject(OT_ALARMDP);
+sv.Name("VCT Alarm");
+sv.AlSetBinaryCondition();
+dom.GetObject(ID_SYSTEM_VARIABLES).Add(sv.ID());
+sv.ValueType(ivtBinary);
+sv.ValueSubType(istAlarm);
+sv.AlType(atSystem);
+sv.AlArm(true);`);
+            const output = await alarmValue(sysvar('VCT Alarm'));
+            output.should.equal('false|1||0');
+            const {timestamp, valueChange} = await timestamps(sysvar('VCT Alarm'));
+            timestamp.should.be.above(0);
+            valueChange.should.equal(0);
+        });
+
+        it('should set the value change time on the first trigger of a new alarm variable', async function () {
+            const created = await timestamps(sysvar('VCT Alarm'));
+            await nextSecond();
+            await trigger(sysvar('VCT Alarm'));
+            const output = await alarmValue(sysvar('VCT Alarm'));
+            output.should.equal('true|1|false|1');
+            const {timestamp, lastChange, valueChange} = await timestamps(sysvar('VCT Alarm'));
+            valueChange.should.equal(timestamp);
+            lastChange.should.equal(created.timestamp);
         });
     });
 
