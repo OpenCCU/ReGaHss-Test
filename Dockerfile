@@ -127,7 +127,15 @@ ENV DEBIAN_FRONTEND=noninteractive \
     REGA_FORKCHECK_LIB=/usr/local/lib/regahss-test/libforkcheck.so \
     REGA_DEV_BUILD=${REGA_BINARY:+1}
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# The ARM binaries run with the qemu of bookworm-backports: the qemu 7.2 of
+# bookworm keeps its translated code in a GTree, whose nodes come from the
+# slice allocator of GLib. A child process forked by ReGaHss for system.Exec()
+# could inherit its mutex locked by another thread of qemu and then blocked
+# forever when translating its first code, before executing its command
+# (fixed in qemu 8.0 with QTree, which uses malloc()).
 RUN packages=(ca-certificates gdb procps tzdata) \
+ && qemu=(qemu-user-static/bookworm-backports qemu-user/bookworm-backports qemu-user-binfmt/bookworm-backports) \
+ && backports="deb http://deb.debian.org/debian bookworm-backports main" \
  && case "${REGA_ARCH}" in \
       x86_64-linux-gnu) ;; \
       i686-linux-gnu) \
@@ -135,10 +143,12 @@ RUN packages=(ca-certificates gdb procps tzdata) \
         && packages+=(libc6:i386 libstdc++6:i386 libgcc-s1:i386) ;; \
       aarch64-linux-gnu) \
         dpkg --add-architecture arm64 \
-        && packages+=(qemu-user-static gdb-multiarch libc6:arm64 libstdc++6:arm64 libgcc-s1:arm64) ;; \
+        && echo "${backports}" >/etc/apt/sources.list.d/bookworm-backports.list \
+        && packages+=("${qemu[@]}" gdb-multiarch libc6:arm64 libstdc++6:arm64 libgcc-s1:arm64) ;; \
       arm-linux-gnueabihf) \
         dpkg --add-architecture armhf \
-        && packages+=(qemu-user-static gdb-multiarch libc6:armhf libstdc++6:armhf libgcc-s1:armhf) ;; \
+        && echo "${backports}" >/etc/apt/sources.list.d/bookworm-backports.list \
+        && packages+=("${qemu[@]}" gdb-multiarch libc6:armhf libstdc++6:armhf libgcc-s1:armhf) ;; \
       *) echo "unsupported REGA_ARCH ${REGA_ARCH}" >&2; exit 1 ;; \
     esac \
  && case "${REGA_LIBS}" in \

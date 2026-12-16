@@ -21,6 +21,10 @@
 // process sporadically blocked in qemu itself at its first open() (on the
 // mutex of the path translation of qemu, held by another thread at the time
 // of the fork()), which the many child processes of this test hit often.
+// It also needs qemu >= 8.0 (see Dockerfile): with qemu 7.2 a child process
+// sporadically blocked when translating its first code (on the mutex of the
+// GLib slice allocator of the GTree of the translated code, held by another
+// thread of qemu at the time of the fork()).
 
 const {
     regaLabel,
