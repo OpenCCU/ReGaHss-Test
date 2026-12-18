@@ -8,6 +8,10 @@
 // sets a value list to the entry of a text (before: not set); an index
 // outside of the value list is still set, but logged as warning.
 // see https://github.com/OpenCCU/OpenCCU/issues/440
+// Since R1.00.0388.0288 ValueName(value) also returns the name of a logic
+// value (ValueName0() for false, ValueName1() for true), before it returned
+// an empty string for logic values.
+// see https://github.com/OpenCCU/OpenCCU/issues/4904
 
 const {
     rega,
@@ -15,8 +19,10 @@ const {
     initTest,
     cleanupTest,
     waitForRega,
-    requireRegaVersion
+    requireRegaVersion,
+    regaVersion
 } = require('../lib/helper.js');
+const {compareRegaVersions} = require('../lib/version.js');
 
 require('should');
 
@@ -73,6 +79,19 @@ dom.RTUpdate(0);
  * @returns {string} the expression
  */
 const sysvar = name => `dom.GetObject(ID_SYSTEM_VARIABLES).Get(${regaLiteral(name)})`;
+
+// name of the logic value 0 of 'VL Bool' returned by ValueName(0): empty up to
+// R1.00.0388.0287, "zu" (ValueName0()) since R1.00.0388.0288
+// (OpenCCU/OpenCCU#4904). A development build (REGA_DEV_BUILD=1, e.g. of a
+// ReGaHss pull request) reports the version of the last release but may
+// already contain the change, so both names are accepted for it.
+const boolIndexNames = () => {
+    if (compareRegaVersions(regaVersion(), 'R1.00.0388.0288') >= 0) {
+        return ['zu'];
+    }
+
+    return process.env.REGA_DEV_BUILD === '1' ? ['', 'zu'] : [''];
+};
 
 describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']', function () {
     // initialize test environment
@@ -152,7 +171,6 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             ['VL Numbers', 3, 'x y'],
             ['VL Numbers', 4, 'Ä°C'],
             ['VL Empty', 0, ''],
-            ['VL Bool', 0, ''],
             ['VL String', 0, '']
         ];
         for (const [name, index, expected] of cases) {
@@ -162,6 +180,11 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             });
         }
 
+        it('should return the name of the logic value of an index of VL Bool (empty up to R1.00.0388.0287)', async function () {
+            this.timeout(30_000);
+            boolIndexNames().map(name => `[${name}]`).should.containEql(await exec(`Write("[" # ${sysvar('VL Bool')}.ValueName(0) # "]");`));
+        });
+
         it('should not change the value', async function () {
             this.timeout(30_000);
             (await exec(`object sv = ${sysvar('VL Mode')}; sv.State(1); Write(sv.ValueName(2) # "|" # sv.Value() # "|" # sv.ValueName());`)).should.equal('Urlaub|1|An');
@@ -170,6 +193,57 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
         it('should take the index from an expression', async function () {
             this.timeout(30_000);
             (await exec(`object sv = ${sysvar('VL Mode')}; sv.State(1); integer i = 1; Write(sv.ValueName(i + 1) # "|" # sv.ValueName("1") # "|" # sv.ValueName(sv.Value()));`)).should.equal('Urlaub|An|An');
+        });
+    });
+
+    describe('ValueName(value) of a logic value', function () {
+        // added in ReGaHss R1.00.0388.0288
+        before(function () {
+            requireRegaVersion(this, 'R1.00.0388.0288');
+        });
+
+        const cases = [
+            ['false', 'zu'],
+            ['true', 'offen'],
+            ['0', 'zu'],
+            ['1', 'offen'],
+            ['2', 'offen'],
+            ['-1', 'offen'],
+            ['0.0', 'zu'],
+            ['"false"', 'zu'],
+            ['"true"', 'offen'],
+            ['"TRUE"', 'offen'],
+            ['" 0 "', 'zu'],
+            ['"1"', 'offen'],
+            ['"offen"', ''],
+            ['"zu"', ''],
+            ['""', '']
+        ];
+        for (const [value, expected] of cases) {
+            it(`should return ${JSON.stringify(expected)} for ${value}`, async function () {
+                this.timeout(30_000);
+                (await exec(`Write("[" # ${sysvar('VL Bool')}.ValueName(${value}) # "]");`)).should.equal(`[${expected}]`);
+            });
+        }
+
+        it('should not change the value', async function () {
+            this.timeout(30_000);
+            (await exec(`object sv = ${sysvar('VL Bool')}; sv.State(false); Write(sv.ValueName(true) # "|" # sv.Value() # "|" # sv.ValueName());`)).should.equal('offen|false|zu');
+        });
+
+        it('should take the value from an expression', async function () {
+            this.timeout(30_000);
+            (await exec(`object sv = ${sysvar('VL Bool')}; sv.State(true); boolean b = false; Write(sv.ValueName(!b) # "|" # sv.ValueName(sv.Value()) # "|" # sv.ValueName(sv.Value() == false));`)).should.equal('offen|offen|zu');
+        });
+
+        it('should return the name of LastChangeValue()', async function () {
+            this.timeout(30_000);
+            (await exec(`object sv = ${sysvar('VL Bool')}; sv.State(false); sv.State(true); Write(sv.LastChangeValue() # "|" # sv.ValueName(sv.LastChangeValue()) # "|"); sv.State(false); Write(sv.LastChangeValue() # "|" # sv.ValueName(sv.LastChangeValue()));`)).should.equal('false|zu|true|offen');
+        });
+
+        it('should still return an empty string for other system variables', async function () {
+            this.timeout(30_000);
+            (await exec(`Write("[" # ${sysvar('VL Number')}.ValueName(true) # "|" # ${sysvar('VL String')}.ValueName(false) # "]");`)).should.equal('[|]');
         });
     });
 
