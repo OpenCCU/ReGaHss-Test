@@ -27,10 +27,10 @@ require('should');
 // destination script incrementing a counter (number system variable)
 const increment = name => ({script: `object c = dom.GetObject("${name}"); c.State(c.Value() + 1);`});
 
-// a note with characters the WebUI may store (quotes, backslash, markup,
-// ISO-8859-1 umlauts, line breaks), and the string literal of a ReGa script
-// for a text
-const specialNote = 'Zeile 1 "quoted" \'single\' \\back\\ <b>&amp;</b> %41 äöüß\nZeile 2\n\nEnde';
+// a note with characters the WebUI may store (quotes, backslashes, also one
+// followed by "n", markup, ISO-8859-1 umlauts, line breaks), and the string
+// literal of a ReGa script for a text
+const specialNote = 'Zeile 1 "quoted" \'single\' \\back\\ <b>&amp;</b> %41 äöüß\nZeile 2 C:\\new\n\nEnde';
 const literal = text => '"' + text.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('\n', '\\n') + '"';
 
 /**
@@ -39,8 +39,9 @@ const literal = text => '"' + text.replaceAll('\\', '\\\\').replaceAll('"', '\\"
  * (P: the program, R<n>: rule n, C<n>: condition n of the rule, S<n>: single
  * condition n of the condition, D: the destination of the rule, D<n>: single
  * destination n of the destination), "=" and its properties with their
- * values ("{property:value}", in the order of EnumMetaData()). Line breaks in
- * values are written as "\n".
+ * values ("{property:value}", in the order of EnumMetaData()). Backslashes
+ * in values are written as "\\" and line breaks as "\n", so that a line break
+ * differs from a backslash followed by "n".
  *
  * @param {string} program - script expression of the program object
  * @returns {string} the script
@@ -90,7 +91,7 @@ foreach (sPlace, sObjects) {
   sLine = "";
   foreach (sProp, o.EnumMetaData()) {
     sVal = o.MetaData(sProp);
-    sLine = sLine # "{" # sProp # ":" # sVal.Replace("\\n", "\\\\n") # "}";
+    sLine = sLine # "{" # sProp # ":" # sVal.Replace("\\\\", "\\\\\\\\").Replace("\\n", "\\\\n") # "}";
   }
   if (sLine != "") { Write(sPlace.StrValueByIndex(":", 0) # "=" # sLine # "\\n"); }
 }
@@ -135,7 +136,7 @@ function expectedMeta(meta) {
         .map(([place, properties]) => place + '=' + Object.entries(properties)
             // (EnumMetaData() lists the properties sorted by name)
             .toSorted(([a], [b]) => (a < b ? -1 : 1))
-            .map(([property, value]) => '{' + property + ':' + value.replaceAll('\n', '\\n') + '}')
+            .map(([property, value]) => '{' + property + ':' + value.replaceAll('\\', '\\\\').replaceAll('\n', '\\n') + '}')
             .join(''))
         .join('\n') + '\n';
 }
@@ -194,10 +195,12 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
         R2D0: {webuiProgramNote: 'Else'}
     };
 
-    // after the changes of the meta data in the copy: R1 got another note,
-    // R0C0S0 lost its note and R1D0 got another property
+    // after the changes of the meta data in the copy: the program got another
+    // time of the last save, R1 another note, R0C0S0 lost its note and R1D0
+    // got another property
     const edited = {
         ...initial,
+        P: {webuiLastSaved: '1797603100'},
         R1: {webuiProgramNote: 'changed'},
         R1D0: {webuiProgramNote: 'ElseIf', added: 'in the copy'}
     };
@@ -288,10 +291,11 @@ dom.RTUpdate(0);
             (await exec(`
 object r0 = dom.GetObject(${copy}).Rule();
 object r1 = r0.RuleSubRule();
+Write(dom.GetObject(${copy}).MetaData("webuiLastSaved", "1797603100"));
 Write(r1.MetaData("webuiProgramNote", "changed"));
 Write(r0.RuleCondition(0).CndSingleCondition(0).RemoveMetaData("webuiProgramNote"));
 Write(r1.RuleDestination().DestSingleDestination(0).AddMetaData("added", "in the copy"));
-`)).should.equal('truetruetrue');
+`)).should.equal('truetruetruetrue');
             (await meta(copy)).should.equal(expectedMeta(edited));
             (await meta(program)).should.equal(expectedMeta(initial));
         });
