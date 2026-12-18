@@ -280,6 +280,10 @@ The [CI workflow](.github/workflows/ci.yml) runs on every push/pull request and 
 
 whereas identical revisions are only tested once. Each revision is tested with the prebuilt libraries on all four architectures, the source built libraries on `x86_64-linux-gnu`/`i686-linux-gnu` and the `asan` variant on `x86_64-linux-gnu`. Every test job adds a summary (versions, results per test file and failed tests, core dumps, ABI changes, sanitizer reports, library coverage) to the GitHub job summary and uploads all results (incl. JUnit report, ReGaHss logs and core dumps) as artifact. The test files run in four parallel worker processes and the timer tests with a 10 times accelerated clock (64-bit), the nightly run executes them in real time and fuzzes/soaks more thoroughly. A manual run (`workflow_dispatch`) allows to test an additional OpenCCU-Base ref (`base_ref`) and to additionally run the legacy tests against the binaries of the old [OCCU](https://github.com/OpenCCU/occu) repository (`legacy_occu`, see `legacy/`).
 
+### Copying a program into another object
+
+`test/49-program-copy.js` checks `ProgramCopyTo(id)` of a program, with which the WebUI copies the edited copy of a program back into the program when it is saved (`RestoreProgram()` in `/www/rega/esp/programs.fn`): the program is copied into another program and into itself (`true`), not into an object which does not exist (`false`), and not into an object which is no program (`false`, the object stays unchanged): the enumerations of the programs and of the system variables, a room, a device, a channel, a data point and a system variable. Up to R1.00.0388.0287 ReGaHss took any existing object as a program: it crashed for the enumerations, a device or a channel, did not answer any more for a room and returned `true` for a data point or a system variable. The tests are skipped for ReGaHss versions before R1.00.0388.0288.
+
 ### Testing OpenCCU-Base pull requests
 
 The test job is a [reusable workflow](.github/workflows/regahss-test.yml) which can be called from OpenCCU-Base to test a pull request (including the `libXmlRpc`/`libxmlparser` sources it changes) before it is merged:
