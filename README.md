@@ -292,6 +292,10 @@ whereas identical revisions are only tested once. Each revision is tested with t
 
 `test/51-program-copy-metadata.js` checks that `ProgramCopyTo()` takes the meta data (`AddMetaData()`, `MetaData()`) of a program and of all its parts (rules, conditions, single conditions, destinations, single destinations) along, with which the WebUI keeps the time of the last save of a program (`webuiLastSaved`) and the notes of the program editor (`webuiProgramNote` of a rule, single condition or single destination, [OpenCCU-Base#480](https://github.com/OpenCCU/OpenCCU-Base/pull/480)): the copy the WebUI edits (`ProgramCopyTo()`) gets the meta data of the program, meta data changed, removed or added in the copy does not change the program, parts moved in the copy (`CndMoveSingle()`, `DestMoveSingle()`) keep their meta data, the program gets the meta data of the copy when it is saved (`ProgramCopyTo(id)`), and the meta data, with quotes, a backslash, markup, umlauts and line breaks in a note, is kept in the saved DOM after a restart. The moving is skipped for ReGaHss versions before R1.00.0388.0273.
 
+### Else-if flags of built programs
+
+`test/52-program-builder.js` checks that the programs of `lib/program-builder.js` have the `ElseIfFlag()` the WebUI gives their rules (`AddNewElseRule()`, `AddSubRuleDest()` in `/www/rega/esp/programs.fn`): `true` for the IF rule and each ELSE IF rule, `false` for the ELSE rule, for the rules IF, IF/ELSE, IF/ELSE IF, IF/ELSE IF/ELSE IF and IF/ELSE IF/ELSE. The WebUI shows a rule with `ElseIfFlag(false)` as ELSE, without its conditions, and its program editor rejects a program with conditions in such a rule; ReGaHss itself does not evaluate the flag. The builder used to set the flag of an ELSE IF rule only if an ELSE rule followed it.
+
 ### Testing OpenCCU-Base pull requests
 
 The test job is a [reusable workflow](.github/workflows/regahss-test.yml) which can be called from OpenCCU-Base to test a pull request (including the `libXmlRpc`/`libxmlparser` sources it changes) before it is merged:
