@@ -24,7 +24,7 @@ const {
     requireRegaVersion
 } = require('../lib/helper.js');
 const {
-    sleep, exec, createSysvars, createProgram, value, until, increment
+    sleep, exec, createSysvars, createProgram, set, value, until, increment
 } = require('../lib/script-helpers.js');
 
 require('should');
@@ -99,6 +99,18 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                     name: 'IC Key',
                     rules: [{conditions: [[{datapoint: 'BidCos-RF.BidCoS-RF:40.PRESS_SHORT', value: true, trigger: 'update'}]], destinations: [increment('IC Key')]}]
                 });
+                // (ReGaHss activates new programs asynchronously, thus the key press is
+                // repeated until the program counted it, and the counter is reset once
+                // presses still being processed are counted)
+                await until(async () => {
+                    await rfd().event('BidCoS-RF:40', 'PRESS_SHORT', true);
+                    await sleep(200);
+                    const count = await value('IC Key');
+                    return count === '0.000000' ? 'inactive' : 'active';
+                }, 'active');
+                await sleep(1000);
+                await set('IC Key', 0);
+                await until(() => value('IC Key'), '0.000000');
                 await pressAndCount('1.000000');
             });
 
