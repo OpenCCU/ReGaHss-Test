@@ -296,6 +296,10 @@ whereas identical revisions are only tested once. Each revision is tested with t
 
 `test/52-program-builder.js` checks that the programs of `lib/program-builder.js` have the `ElseIfFlag()` the WebUI gives their rules (`AddNewElseRule()`, `AddSubRuleDest()` in `/www/rega/esp/programs.fn`): `true` for the IF rule and each ELSE IF rule, `false` for the ELSE rule, for the rules IF, IF/ELSE, IF/ELSE IF, IF/ELSE IF/ELSE IF and IF/ELSE IF/ELSE. The WebUI shows a rule with `ElseIfFlag(false)` as ELSE, without its conditions, and its program editor rejects a program with conditions in such a rule; ReGaHss itself does not evaluate the flag. The builder used to set the flag of an ELSE IF rule only if an ELSE rule followed it.
 
+### Check of the interface processes
+
+`test/53-interface-check.js` checks that ReGaHss registers again (`init`) at an interface process which forgot its registration ([OpenCCU/OpenCCU#4932](https://github.com/orgs/OpenCCU/discussions/4932)): with `InterfaceCheckInterval=2` in `rega.conf` ReGaHss pings the interfaces with the caller ID `ReGaHss#<interface ID>` and notices their PONG events, registers again at the simulated rfd after it dropped the registration while it kept running (`dropRegistrations()`, like rfd and hs485d giving up a client after failed events) and after a restart without the registration with 5 s downtime, and gets the events of its devices again each time (a key press counted by a program). An interface which stopped sending PONG events (`pong = false`) is registered again only once, not after every check. With `InterfaceCheckInterval=0` ReGaHss does not ping the interfaces. Up to R1.00.0388.0287 ReGaHss registered at the interfaces only at its start and got no event of an interface which forgot the registration until it was restarted. The tests are skipped for ReGaHss versions before R1.00.0388.0288.
+
 ### Testing OpenCCU-Base pull requests
 
 The test job is a [reusable workflow](.github/workflows/regahss-test.yml) which can be called from OpenCCU-Base to test a pull request (including the `libXmlRpc`/`libxmlparser` sources it changes) before it is merged:

@@ -360,7 +360,9 @@ foreach (id, dom.GetObject(${replacedId}).Channels().EnumUsedIDs()) { WriteLine(
             it('should not register again at a restarted interface which lost the registration', async function () {
                 this.timeout(30_000);
                 [lostRegistration] = hmip().callbacks.values();
-                // (ReGaHss neither pings the interfaces nor calls init again)
+                // (not within 5 s: ReGaHss checks the interfaces every InterfaceCheckInterval
+                // seconds, 60 by default, and up to R1.00.0388.0287 it never registered again,
+                // see test/53-interface-check.js)
                 await simulator().interface('HmIP-RF').restart({keepRegistration: false});
                 await sleep(5000);
                 (simulator().interface('HmIP-RF').interfaceId === null).should.be.true();
