@@ -3,11 +3,12 @@
 
 // InterfaceCheckInterval in rega.conf: ReGaHss registers at the interface
 // processes (init) at its start. An interface process forgets this
-// registration when it is restarted (rfd and hs485d do not save their
-// clients) or when it gives up sending its events to ReGaHss (rfd and hs485d
-// after 10 failed attempts), and ReGaHss then gets no event of its devices
-// any more (e.g. a service message "communication disturbed" stays) until it
-// is restarted. ReGaHss now pings the interface processes every
+// registration when it gives up sending its events to ReGaHss (rfd and hs485d
+// after 10 failed attempts, which then also do not restore it after their own
+// restart from /var/<name>.handlers) or when it is restarted without the
+// registration, and ReGaHss then gets no event of its devices any more (e.g.
+// a service message "communication disturbed" stays) until it is restarted.
+// ReGaHss now pings the interface processes every
 // InterfaceCheckInterval seconds (default 60, 0: no check) and registers again
 // at one that did not answer once it answers again, or that stopped sending
 // the PONG events to its pings.
