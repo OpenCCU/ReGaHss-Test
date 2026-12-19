@@ -57,7 +57,7 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                 warnings.should.deepEqual([]);
             });
 
-            it('should warn about a call of an interface taking 5 s or longer', async function () {
+            it('should warn about a call of an interface taking 5 s or longer and the late answer of its XML-RPC server', async function () {
                 this.timeout(90_000);
                 // (ReGaHss asks the interface for the parameter descriptions while it executes
                 // newDevices, i.e. its XML-RPC server waits for the late answers; the BIN-RPC
@@ -67,15 +67,12 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                 try {
                     const added = hmip().addDevices(fixtureDevice('HmIP-RF', contact)).catch(error => error);
                     await waitForRega(/XML-RPC method 'newDevices' of interface=HmIP-RF took \d+ ms: the events of all interfaces waited meanwhile/, {timeout: 80_000});
+                    // (the check of the server every 5 s waited behind newDevices)
+                    await waitForRega(/XML-RPC server answered only after \d+ ms, executing 'newDevices' of interface=HmIP-RF for \d+ ms at the request: the events of the interface processes waited as long/, {timeout: 10_000});
                     await added;
                 } finally {
                     hmip().delays = {};
                 }
-            });
-
-            it('should warn that its XML-RPC server answered late, naming the call it executed', async function () {
-                this.timeout(10_000);
-                await waitForRega(/XML-RPC server answered only after \d+ ms, executing 'newDevices' of interface=HmIP-RF for \d+ ms at the request: the events of the interface processes waited as long/, {timeout: 5000});
             });
 
             it('should warn that ReGaHss did not run for a while', async function () {
