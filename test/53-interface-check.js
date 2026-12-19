@@ -20,15 +20,29 @@ const {
     simulator,
     waitForRega,
     waitForSim,
+    fixtureDevice,
     requireRegaVersion
 } = require('../lib/helper.js');
 const {
-    sleep, createSysvars, createProgram, value, until, increment
+    sleep, exec, createSysvars, createProgram, value, until, increment
 } = require('../lib/script-helpers.js');
 
 require('should');
 
 const rfd = () => simulator().interface('BidCos-RF');
+const hmip = () => simulator().interface('HmIP-RF');
+
+// HmIP-PS of the fixtures (maintenance channel with UNREACH and CONFIG_PENDING)
+const actor = '000213C990986A';
+
+// value and EventTimestampSeconds() of a datapoint of the maintenance channel of the actor
+const maintenance = key => exec(`object dp = dom.GetObject("HmIP-RF.${actor}:0.${key}"); if (dp) { Write(dp.Value() # "|" # dp.EventTimestampSeconds()); } else { Write("missing"); }`);
+
+// value of a datapoint of the maintenance channel of the actor
+async function maintenanceValue(key) {
+    const result = await maintenance(key);
+    return result.split('|')[0];
+}
 
 // number of calls of a method by ReGaHss at an interface (null: all) during fn()
 async function countCalls(name, method, fn) {
@@ -115,6 +129,42 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             it('should get the events of the restarted interface again', async function () {
                 this.timeout(30_000);
                 await pressAndCount('3.000000');
+            });
+
+            it('should create a device of the HmIP-RF interface', async function () {
+                this.timeout(30_000);
+                await hmip().addDevices(fixtureDevice('HmIP-RF', actor));
+                await until(async () => {
+                    const result = await maintenance('UNREACH');
+                    return result !== 'missing';
+                }, true, 20_000);
+            });
+
+            it('should take the maintenance values of the events', async function () {
+                this.timeout(30_000);
+                await hmip().event(actor + ':0', 'CONFIG_PENDING', false);
+                await hmip().event(actor + ':0', 'UNREACH', true);
+                await until(() => maintenanceValue('UNREACH'), 'true');
+                const pending = await maintenanceValue('CONFIG_PENDING');
+                pending.should.equal('false');
+            });
+
+            let configPending;
+            it('should take the maintenance values changed while it was not registered', async function () {
+                this.timeout(60_000);
+                configPending = await maintenance('CONFIG_PENDING');
+                hmip().dropRegistrations();
+                // (the device is reachable again, the event is lost)
+                hmip().setDeviceValue(actor + ':0', 'UNREACH', false, false);
+                await waitForRega(/registered again at interface=HmIP-RF/, {timeout: 20_000});
+                await waitForRega(new RegExp('value of ' + actor + String.raw`:0\.UNREACH changed while ReGaHss was not registered`), {timeout: 10_000});
+                await waitForRega(/interface=HmIP-RF: 1 values of the maintenance channels changed while ReGaHss was not registered/, {timeout: 10_000});
+                await until(() => maintenanceValue('UNREACH'), 'false');
+            });
+
+            it('should not set the unchanged maintenance values again', async function () {
+                const result = await maintenance('CONFIG_PENDING');
+                result.should.equal(configPending);
             });
 
             it('should register only once at an interface which stopped sending PONG events', async function () {
