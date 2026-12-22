@@ -235,13 +235,13 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
             });
 
             it('should give up after 3 registrations at an interface without PONG events', async function () {
-                this.timeout(120_000);
-                await waitForRega(/interface=VirtualDevices answers the pings, but did not send a PONG event to the last 5 pings/, {timeout: 30_000});
-                await waitForRega(/interface=VirtualDevices answers the pings, but did not send a PONG event to the last 10 pings/, {timeout: 30_000});
-                await waitForRega(/interface=VirtualDevices answers the pings, but did not send a PONG event to the last 20 pings/, {timeout: 60_000});
-                await sleep(1000);
-                const inits = await countCalls('VirtualDevices', 'init', () => sleep(8000));
-                inits.should.equal(0);
+                this.timeout(240_000);
+                const virtual = simulator().interface('VirtualDevices');
+                // (a fourth registration would follow after 40 further pings, i.e. at the 76th)
+                await until(() => virtual.pings >= 80, true, 220_000);
+                // the registration at the start, then the ones after 5, 10 and 20 pings
+                // without PONG (noticed with the next ping)
+                virtual.initPings.should.eql([0, 6, 16, 36]);
             });
         });
 
