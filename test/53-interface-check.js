@@ -13,6 +13,11 @@
 // at one that did not answer once it answers again, or that stopped sending
 // the PONG events to its pings.
 // see https://github.com/orgs/OpenCCU/discussions/4932
+// Since R1.00.0388.0289 it also registers again at one that answers the pings
+// but never sent a PONG event, as it may have forgotten ReGaHss before the
+// first ping: after 5 pings, then after 10 and 20 further ones, but not more
+// often, as it may also not support PONG events.
+// see https://github.com/OpenCCU/OpenCCU/issues/4796
 
 const {
     regaLabel,
@@ -192,6 +197,51 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                 });
                 inits.should.equal(1);
                 (virtual.interfaceId === null).should.be.false();
+            });
+        });
+
+        cleanupTest();
+    });
+
+    describe('InterfaceCheckInterval=1, no PONG event since the start', function () {
+        initTest({sim: true, pong: false, config: {InterfaceCheckInterval: '1'}});
+
+        describe('check of the interfaces', function () {
+            // added in ReGaHss R1.00.0388.0289
+            before(function () {
+                requireRegaVersion(this, 'R1.00.0388.0289');
+            });
+
+            it('should register again at an interface which forgot it before the first PONG event', async function () {
+                this.timeout(60_000);
+                hmip().dropRegistrations();
+                await hmip().event('CENTRAL', 'PONG', 'test').should.be.rejectedWith(/not registered/);
+                // (it would send the PONG events to a registered ReGaHss)
+                hmip().pong = true;
+                await waitForRega(/interface=HmIP-RF answers the pings, but did not send a PONG event to the last 5 pings/, {timeout: 30_000});
+                await waitForRega(/registered again at interface=HmIP-RF/, {timeout: 5000});
+            });
+
+            it('should get the events of that interface again', async function () {
+                this.timeout(30_000);
+                await waitForRega(/interface=HmIP-RF answers the pings with PONG events/, {timeout: 15_000});
+                (hmip().interfaceId === null).should.be.false();
+            });
+
+            it('should not register there again once it sends PONG events', async function () {
+                this.timeout(30_000);
+                const inits = await countCalls('HmIP-RF', 'init', () => sleep(8000));
+                inits.should.equal(0);
+            });
+
+            it('should give up after 3 registrations at an interface without PONG events', async function () {
+                this.timeout(240_000);
+                const virtual = simulator().interface('VirtualDevices');
+                // (a fourth registration would follow after 40 further pings, i.e. at the 76th)
+                await until(() => virtual.pings >= 80, true, 220_000);
+                // the registration at the start, then the ones after 5, 10 and 20 pings
+                // without PONG (noticed with the next ping)
+                virtual.initPings.should.eql([0, 6, 16, 36]);
             });
         });
 
