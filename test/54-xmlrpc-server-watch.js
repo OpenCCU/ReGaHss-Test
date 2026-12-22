@@ -77,6 +77,10 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
 
             it('should warn that ReGaHss did not run for a while', async function () {
                 this.timeout(60_000);
+                // (the test before ends with the log line of a check of the server, but ReGaHss
+                // only notes the time the check ended after it: stopped in between, it would not
+                // notice the stop, thus let it wait for its next check in 5 s first)
+                await sleep(1500);
                 process.kill(regaInstance().pid, 'SIGSTOP');
                 try {
                     await sleep(20_000);

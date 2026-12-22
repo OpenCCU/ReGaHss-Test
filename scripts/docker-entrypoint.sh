@@ -24,10 +24,12 @@ BASE_DIR=/opt/openccu-base
 
 export REGA_BIN=${REGA_BIN:-/bin/ReGaHss}
 # speed of the faked clock for the timer tests (real time for the 32-bit
-# ReGaHss, as libfaketime does not accelerate the waits of its timer thread)
+# ReGaHss, as libfaketime does not accelerate the waits of its timer thread,
+# and slower for the emulated aarch64 ReGaHss, whose start takes longer)
 if [[ -z ${REGA_FAKETIME_RATE:-} ]]; then
   case ${REGA_ARCH:-} in
     i686-linux-gnu | arm-linux-gnueabihf) REGA_FAKETIME_RATE=1 ;;
+    aarch64-linux-gnu) REGA_FAKETIME_RATE=4 ;;
     *) REGA_FAKETIME_RATE=10 ;;
   esac
 fi
