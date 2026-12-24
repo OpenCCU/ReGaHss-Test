@@ -27,6 +27,14 @@ const WEEKEND = 96;
 const NONE = 0;
 
 const number = async name => Number(await value(name));
+// time of the day of ReGaHss (its faked clock) in seconds
+const secondsOfDay = async () => {
+    const {output} = await rega.exec('Write(system.Date("%H:%M:%S"));');
+    const [hours, minutes, seconds] = output.split(':').map(Number);
+    return (((hours * 60) + minutes) * 60) + seconds;
+};
+
+const timeOfDay = seconds => new Date(seconds * 1000).toISOString().slice(11, 19);
 const triggered = async name => await number(name) === 1;
 
 describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']', function () {
@@ -122,20 +130,23 @@ dom.DeleteObject(tm.ID());
 
     // [start of ReGaHss, position of the Monday which triggers, position which does not]
     for (const [faketime, due, notDue] of [
-        ['2027-01-31 23:59:40 CET', 1, 5],
-        ['2027-03-28 23:59:40 CEST', 5, 4]
+        ['2027-02-01 12:00:00 CET', 1, 5],
+        ['2027-03-29 12:00:00 CEST', 5, 4]
     ]) {
-        describe('programs on a Monday after ' + faketime, function () {
+        describe('programs on Monday, ' + faketime, function () {
             initTest({sim: false, faketime, normalOperation: true});
 
             describe('programs', function () {
                 it('should only run the program of the Monday number ' + due, async function () {
                     this.timeout(60_000);
                     await createSysvars({'MM Due': 'number', 'MM Not Due': 'number'});
-                    for (const [name, period, time] of [['MM Not Due', notDue, '00:00:05'], ['MM Due', due, '00:00:07']]) {
+                    // (the times of the day depend on the time now, as the
+                    // start of ReGaHss takes longer on some architectures)
+                    const start = await secondsOfDay();
+                    for (const [name, period, time] of [['MM Not Due', notDue, start + 15], ['MM Due', due, start + 17]]) {
                         // eslint-disable-next-line no-await-in-loop
                         const {output} = await rega.exec(timerScript({
-                            name, type: 'monthly', time: '2027-01-01 ' + time, period,
+                            name, type: 'monthly', time: '2027-01-01 ' + timeOfDay(time), period,
                             properties: {Begin: '2027-01-01 00:00:00', Weekdays: MONDAY, CalRepetitionValue: 1}
                         }));
                         // eslint-disable-next-line no-await-in-loop
@@ -145,6 +156,9 @@ dom.DeleteObject(tm.ID());
                     }
 
                     await rega.exec('dom.RTUpdate(1);');
+                    // (otherwise the check of the program not due proves nothing)
+                    const ready = await secondsOfDay();
+                    ready.should.be.below(start + 15, 'programs created too late');
                     await until(triggered.bind(null, 'MM Due'), true, 45_000);
                     const notRun = await number('MM Not Due');
                     notRun.should.equal(0);
