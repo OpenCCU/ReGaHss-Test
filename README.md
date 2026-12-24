@@ -304,6 +304,10 @@ whereas identical revisions are only tested once. Each revision is tested with t
 
 `test/54-xmlrpc-server-watch.js` checks the warnings of ReGaHss about its XML-RPC server being slow for the interface processes ([OpenCCU/OpenCCU#4932](https://github.com/orgs/OpenCCU/discussions/4932)): no warning while the calls are fast; a warning naming `newDevices` and the interface `HmIP-RF` when the simulated HmIP-RF answers the parameter descriptions ReGaHss asks for while it executes `newDevices` 2 s late each (`delays` of the simulator, XML-RPC interfaces only), and in the same test a warning that its XML-RPC server answered its own check late, naming the call it was executing; and a warning that ReGaHss did not run for a while after it was stopped (`SIGSTOP`) for 20 s. The BIN-RPC client of the simulator gives up waiting for the answer to `newDevices` after 5 s, like an interface process, while ReGaHss goes on. The tests are skipped for ReGaHss versions before R1.00.0388.0288.
 
+### Time modules on days not every month has
+
+`test/56-timer-missing-monthday.js` checks that time modules on the fifth weekday, the 29th to 31st day or the 29th of February skip the months and years without that day ([OpenCCU/OpenCCU#4960](https://github.com/OpenCCU/OpenCCU/issues/4960)): `Next()` of monthly and yearly time modules (including days that never come and a yearly time module whose month is still to come), and at faked times the programs on Monday, 2027-02-01 (the first, but no fifth Monday) and Monday, 2027-03-29 (the fifth Monday). The tests are skipped for ReGaHss versions before R1.00.0388.0290.
+
 ### Testing OpenCCU-Base pull requests
 
 The test job is a [reusable workflow](.github/workflows/regahss-test.yml) which can be called from OpenCCU-Base to test a pull request (including the `libXmlRpc`/`libxmlparser` sources it changes) before it is merged:
