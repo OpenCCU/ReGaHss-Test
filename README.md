@@ -310,7 +310,7 @@ whereas identical revisions are only tested once. Each revision is tested with t
 
 ### Time modules on the last day of the month
 
-`test/57-timer-last-monthday.js` checks monthly time modules on the last day of the month, `Period(0)` without weekdays ([OpenCCU/OpenCCU#4883](https://github.com/OpenCCU/OpenCCU/issues/4883)): `Next()` for months of different length, leap years, the change of the year and every n-th month, a time range over midnight at fixed times, and at faked times the programs on the last day of every month, which run, and of every second month, which do not run in a month between. The tests are skipped for ReGaHss versions before R1.00.0388.0290.
+`test/57-timer-last-monthday.js` checks monthly time modules on the last day of the month, `Period(0)` without weekdays ([OpenCCU/OpenCCU#4883](https://github.com/OpenCCU/OpenCCU/issues/4883)): `Next()` for months of different length, leap years, the change of the year and every n-th month, a time range over midnight at fixed times, and at faked times the programs on the last day of every month, which run, and of every second month, which do not run in a month between. It also checks monthly and yearly time modules on the last of a weekday in the month, `Period(6)` with weekdays: `Next()`, also for the last workday, and programs on Mondays which are the last and the fourth or fifth of the month, or the fourth but not the last. The tests are skipped for ReGaHss versions before R1.00.0388.0290.
 
 ### Testing OpenCCU-Base pull requests
 
