@@ -252,47 +252,76 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                 (await exec(`object o = ${object('BidCos-RF', 'ZEQ0000058')}; Write(o.CreatingCompleted());`)).should.equal('false');
             });
 
-            it('should create no data point for a parameter with an invalid description', async function () {
+            // descriptions of a device with one channel, and of a parameter
+            const switchDevice = address => [
+                {
+                    ADDRESS: address, PARENT: '', TYPE: 'HM-LC-Sw1-Pl', PARAMSETS: ['MASTER'], FLAGS: 1, VERSION: 1, CHILDREN: [address + ':1']
+                },
+                {
+                    ADDRESS: address + ':1', PARENT: address, PARENT_TYPE: 'HM-LC-Sw1-Pl', TYPE: 'SWITCH', PARAMSETS: ['MASTER', 'VALUES'], FLAGS: 1, INDEX: 1, DIRECTION: 2, AES_ACTIVE: 0, VERSION: 1
+                }
+            ];
+            const parameter = (name, members = {}) => ({
+                DEFAULT: false, FLAGS: 1, ID: name, MAX: true, MIN: false, OPERATIONS: 7, TAB_ORDER: 0, TYPE: 'BOOL', UNIT: '', ...members
+            });
+            // number of data points of a channel, of all data points which name it as their
+            // channel, and the names of its data points
+            const dataPoints = address => exec([
+                `object c = ${object('BidCos-RF', address)};`,
+                'integer n = 0; string s; string names = "";',
+                'foreach (s, dom.GetObject(ID_DATAPOINTS).EnumIDs()) { object dp = dom.GetObject(s); if (dp.Channel() == c.ID()) { n = n + 1; } }',
+                'foreach (s, c.DPs().EnumIDs()) { names = names # " " # dom.GetObject(s).Name(); }',
+                'Write(c.DPs().Count() # "|" # n # "|" # names);'
+            ].join('\n'));
+
+            it('should create no data points from a paramset description with an invalid parameter', async function () {
                 this.timeout(60_000);
                 const id = await interfaceId('BidCos-RF');
                 const address = 'ZEQ0000059';
-                const state = {
-                    DEFAULT: false, FLAGS: 1, ID: 'STATE', MAX: true, MIN: false, OPERATIONS: 7, TAB_ORDER: 0, TYPE: 'BOOL', UNIT: ''
+                iface('BidCos-RF').answers.listDevices = switchDevice(address);
+                // (a description which is no struct, and a type which is no string)
+                const invalid = {
+                    NO_STRUCT: {NO_STRUCT: 'unexpected', STATE: parameter('STATE')},
+                    NO_TYPE: {NO_TYPE: parameter('NO_TYPE', {TYPE: 42}), STATE: parameter('STATE')}
                 };
-                iface('BidCos-RF').answers.listDevices = [
-                    {
-                        ADDRESS: address, PARENT: '', TYPE: 'HM-LC-Sw1-Pl', PARAMSETS: ['MASTER'], FLAGS: 1, VERSION: 1, CHILDREN: [address + ':1']
-                    },
-                    {
-                        ADDRESS: address + ':1', PARENT: address, PARENT_TYPE: 'HM-LC-Sw1-Pl', TYPE: 'SWITCH', PARAMSETS: ['MASTER', 'VALUES'], FLAGS: 1, INDEX: 1, DIRECTION: 2, AES_ACTIVE: 0, VERSION: 1
-                    }
-                ];
-                // (a description which is no struct, a type which is no string and flags which are no integer)
-                iface('BidCos-RF').answers.getParamsetDescription = ([, paramset]) => (paramset === 'VALUES'
-                    ? {
-                        NO_STRUCT: 'unexpected', NO_TYPE: {...state, ID: 'NO_TYPE', TYPE: 42}, NO_FLAGS: {...state, ID: 'NO_FLAGS', FLAGS: '1'}, STATE: state
-                    }
-                    : {});
-                // data points of the channel, and all data points which name it as their channel
-                const dataPoints = () => exec([
-                    `object c = ${object('BidCos-RF', address + ':1')};`,
-                    'integer n = 0; string s;',
-                    'foreach (s, dom.GetObject(ID_DATAPOINTS).EnumIDs()) { object dp = dom.GetObject(s); if (dp.Channel() == c.ID()) { n = n + 1; } }',
-                    'Write(c.DPs().Count() # "|" # n # "|" # dom.GetObject(c.DPs().GetAt(0)).Name());'
-                ].join('\n'));
-                // (twice: data points left without a channel were created again by each attempt)
-                for (let attempt = 1; attempt <= 2; attempt++) {
-                    // eslint-disable-next-line no-await-in-loop
-                    await createDevices(id);
-                    for (const name of ['NO_FLAGS', 'NO_STRUCT', 'NO_TYPE']) {
+                for (const [name, description] of Object.entries(invalid)) {
+                    iface('BidCos-RF').answers.getParamsetDescription = ([, paramset]) => (paramset === 'VALUES' ? description : {});
+                    // (twice: data points left without a channel were created again by each attempt)
+                    for (let attempt = 1; attempt <= 2; attempt++) {
                         // eslint-disable-next-line no-await-in-loop
-                        await waitForRega(new RegExp(`invalid description of the parameter '${name}' of ${address}:1, no data point created`), {timeout: 10_000});
+                        await createDevices(id);
+                        // eslint-disable-next-line no-await-in-loop
+                        await waitForRega(new RegExp(`invalid description of the parameter '${name}' in the paramset VALUES of ${address}:1 `), {timeout: 10_000});
+                        // eslint-disable-next-line no-await-in-loop
+                        (await dataPoints(address + ':1')).should.equal('0|0|', name + ', attempt ' + attempt);
                     }
-
-                    // eslint-disable-next-line no-await-in-loop
-                    (await dataPoints()).should.equal(`1|1|BidCos-RF.${address}:1.STATE`, 'attempt ' + attempt);
                 }
 
+                await shouldStillAnswer();
+            });
+
+            it('should create the data points once the paramset description is valid', async function () {
+                this.timeout(30_000);
+                const id = await interfaceId('BidCos-RF');
+                const address = 'ZEQ0000059';
+                iface('BidCos-RF').answers.getParamsetDescription = ([, paramset]) => (paramset === 'VALUES'
+                    ? {NO_TYPE: parameter('NO_TYPE'), STATE: parameter('STATE')}
+                    : {});
+                (await createDevices(id)).should.equal('true');
+                (await dataPoints(address + ':1')).should.equal(`2|2| BidCos-RF.${address}:1.NO_TYPE BidCos-RF.${address}:1.STATE`);
+            });
+
+            it('should accept the flags of a parameter as text', async function () {
+                this.timeout(30_000);
+                const id = await interfaceId('BidCos-RF');
+                const address = 'ZEQ0000060';
+                iface('BidCos-RF').answers.listDevices = switchDevice(address);
+                iface('BidCos-RF').answers.getParamsetDescription = ([, paramset]) => (paramset === 'VALUES'
+                    ? {STATE: parameter('STATE', {FLAGS: '1'})}
+                    : {});
+                (await createDevices(id)).should.equal('true');
+                (await dataPoints(address + ':1')).should.equal(`1|1| BidCos-RF.${address}:1.STATE`);
+                (await exec(`object o = ${object('BidCos-RF', address)}; Write(o.CreatingCompleted());`)).should.equal('true');
                 delete iface('BidCos-RF').answers.getParamsetDescription;
             });
 
