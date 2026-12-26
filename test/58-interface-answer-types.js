@@ -343,12 +343,21 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                 const id = await interfaceId('BidCos-RF');
                 const address = 'ZEQ0000060';
                 iface('BidCos-RF').answers.listDevices = switchDevice(address);
+                // (9: visible, with a service message)
                 iface('BidCos-RF').answers.getParamsetDescription = ([, paramset]) => (paramset === 'VALUES'
-                    ? {STATE: parameter('STATE', {FLAGS: '1'})}
+                    ? {FLAGS_NUMBER: parameter('FLAGS_NUMBER', {FLAGS: 9}), FLAGS_TEXT: parameter('FLAGS_TEXT', {FLAGS: '9'})}
                     : {});
                 (await createDevices(id)).should.equal('true');
-                (await dataPoints(address + ':1')).should.equal(`1|1| BidCos-RF.${address}:1.STATE`);
+                (await dataPoints(address + ':1')).should.equal(`2|2| BidCos-RF.${address}:1.FLAGS_NUMBER BidCos-RF.${address}:1.FLAGS_TEXT`);
                 (await exec(`object o = ${object('BidCos-RF', address)}; Write(o.CreatingCompleted());`)).should.equal('true');
+                // (the service messages of both parameters)
+                for (const name of ['FLAGS_NUMBER', 'FLAGS_TEXT']) {
+                    // eslint-disable-next-line no-await-in-loop
+                    (await exec(`object o = dom.GetObject("AL-${address}:1.${name}"); if (o) { Write(o.IsTypeOf(OT_ALARMDP)); } else { Write("missing"); }`)).should.equal('true', name);
+                    // eslint-disable-next-line no-await-in-loop
+                    (await exec(`Write(dom.GetObject("BidCos-RF.${address}:1.${name}").Visible());`)).should.equal('true', name);
+                }
+
                 delete iface('BidCos-RF').answers.getParamsetDescription;
             });
 
