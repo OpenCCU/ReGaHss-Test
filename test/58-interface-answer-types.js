@@ -289,7 +289,7 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                     // (twice: data points left without a channel were created again by each attempt)
                     for (let attempt = 1; attempt <= 2; attempt++) {
                         // eslint-disable-next-line no-await-in-loop
-                        await createDevices(id);
+                        (await createDevices(id)).should.equal('false');
                         // eslint-disable-next-line no-await-in-loop
                         await waitForRega(new RegExp(`invalid description of the parameter '${name}' in the paramset VALUES of ${address}:1 `), {timeout: 10_000});
                         // eslint-disable-next-line no-await-in-loop
@@ -297,6 +297,32 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                     }
                 }
 
+                // (hm_autoconf and the device configuration skip the device)
+                (await exec(`object o = ${object('BidCos-RF', address)}; Write(o.CreatingCompleted());`)).should.equal('false');
+                await shouldStillAnswer();
+            });
+
+            it('should create no data points from such a paramset description of a device announced by the interface', async function () {
+                this.timeout(60_000);
+                const address = 'ZEQ0000061';
+                iface('BidCos-RF').answers.getParamsetDescription = ([, paramset]) => (paramset === 'VALUES'
+                    ? {NO_STRUCT: 'unexpected', STATE: parameter('STATE')}
+                    : {});
+                for (let attempt = 1; attempt <= 2; attempt++) {
+                    try {
+                        // eslint-disable-next-line no-await-in-loop
+                        await iface('BidCos-RF').call('newDevices', [switchDevice(address)]);
+                    } catch {
+                        // (ReGaHss answers newDevices with a fault)
+                    }
+
+                    // eslint-disable-next-line no-await-in-loop
+                    await waitForRega(new RegExp(`invalid description of the parameter 'NO_STRUCT' in the paramset VALUES of ${address}:1 `), {timeout: 10_000});
+                    // eslint-disable-next-line no-await-in-loop
+                    (await dataPoints(address + ':1')).should.equal('0|0|', 'attempt ' + attempt);
+                }
+
+                (await exec(`object o = ${object('BidCos-RF', address)}; Write(o.CreatingCompleted());`)).should.equal('false');
                 await shouldStillAnswer();
             });
 
@@ -309,6 +335,7 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                     : {});
                 (await createDevices(id)).should.equal('true');
                 (await dataPoints(address + ':1')).should.equal(`2|2| BidCos-RF.${address}:1.NO_TYPE BidCos-RF.${address}:1.STATE`);
+                (await exec(`object o = ${object('BidCos-RF', address)}; Write(o.CreatingCompleted());`)).should.equal('true');
             });
 
             it('should accept the flags of a parameter as text', async function () {
