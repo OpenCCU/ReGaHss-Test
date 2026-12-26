@@ -239,7 +239,7 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                 await shouldStillAnswer();
             });
 
-            it('should complete a device whose description ends its creation', async function () {
+            it('should not report a device as completed whose description ends its creation', async function () {
                 this.timeout(30_000);
                 const id = await interfaceId('BidCos-RF');
                 // (the paramsets are no array)
@@ -248,7 +248,8 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                 }];
                 (await createDevices(id)).should.equal('false');
                 await waitForRega(/CreateDevices stopped at a value of an unexpected type: /, {timeout: 10_000});
-                (await exec(`object o = ${object('BidCos-RF', 'ZEQ0000058')}; Write(o.CreatingCompleted());`)).should.equal('true');
+                // (hm_autoconf and the device configuration skip such a device)
+                (await exec(`object o = ${object('BidCos-RF', 'ZEQ0000058')}; Write(o.CreatingCompleted());`)).should.equal('false');
             });
 
             it('should still know the devices of the interface', async function () {
@@ -303,10 +304,12 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
                 await shouldStillAnswer();
             });
 
-            it('should keep running if the special values of a datapoint are no structs', async function () {
+            it('should skip special values of a datapoint which are no structs', async function () {
                 const target = `dom.GetObject(${literal(datapoint)})`;
                 (await withMetadata(target, 'SPECIAL', '{"unexpected",42,{1},[ID:"NOT_USED",VALUE:true]}', ['EnumSpecialIDs()', 'GetSpecialValue("unexpected")', 'GetSpecialValue("NOT_USED")']))
-                    .should.equal('["unexpected"\t42\t{1}\tNOT_USED][false][true]');
+                    .should.equal('[NOT_USED][false][true]');
+                (await withMetadata(target, 'SPECIAL', '{[ID:"FIRST",VALUE:false],42,[ID:"NOT_USED",VALUE:true]}', ['EnumSpecialIDs()', 'GetSpecialValue("42")', 'GetSpecialValue("NOT_USED")']))
+                    .should.equal('[FIRST\tNOT_USED][false][true]');
                 await shouldStillAnswer();
             });
         });
