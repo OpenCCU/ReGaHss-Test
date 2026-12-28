@@ -190,7 +190,7 @@ Write(u.ID() # ":" # u.UserLevel() # " " # g.ID() # ":" # g.UserLevel() # " " # 
         step('should set session variables of a user by system.SetSessionVar() with constants', async function () {
             this.timeout(30_000);
             const sid = await login('user');
-            let response = await page('user', '/esp/vars.htm', {sid, body: 'string a = "x"; system.SetSessionVar("sessionCTV", "true"); system.SetSessionVar(\'sessionLS\', 5);'});
+            let response = await page('user', '/esp/vars.htm', {sid, body: 'string a = "x"; system.SetSessionVar("sessionCTV", "true"); system.SetSessionVar(\'sessionLS\', 5); system.SetSessionVar("session.filter 1", "y");'});
             response.statusCode.should.equal(200, response.text);
             response.text.should.containEql('|ctv=true|a=x|');
             // kept with the session
@@ -236,6 +236,7 @@ Write(u.ID() # ":" # u.UserLevel() # " " # g.ID() # ":" # g.UserLevel() # " " # 
                 'string httpUserAgent = "x";',
                 'system.SetSessionVar("sessionUserID", "1004");',
                 'system.SetSessionVar("sessionId", "x");',
+                'system.SetSessionVar("", "x");',
                 'string if = "x";',
                 'string a = "x"; if (a) { }',
                 'string a = "x"; while (true) { }',
@@ -264,6 +265,10 @@ Write(u.ID() # ":" # u.UserLevel() # " " # g.ID() # ":" # g.UserLevel() # " " # 
                 'string a = "x"; string b = c;',
                 'tbUsername=x&tbPassword=y',
                 'string a = "x"; string b = "y',
+                '"unterminated',
+                'string a = "x"; "unterminated',
+                'string a = "x"; string b = \'y',
+                'string a = "x"; time b = @2026',
                 'string a = "x" string b = "y";',
                 'string a = ;',
                 '<xml>string a = "x";</xml>',
@@ -347,7 +352,8 @@ Write(u.ID() # ":" # u.UserLevel() # " " # g.ID() # ":" # g.UserLevel() # " " # 
                 response.text.should.startWith(expected);
 
                 // named by URL parameters
-                response = await page(who, '/esp/vars.htm', {sid, parameters: '&sessionUserID=' + (who === 'admin' ? users.user.id : users.admin.id) + '&sessionId=x&sessionUserName=y'});
+                const other = who === 'admin' ? users.user.id : users.admin.id;
+                response = await page(who, '/esp/vars.htm', {sid, parameters: '&sessionUserID=' + other + '&sessionId=x&sessionUserName=y&SESSIONUSERID=' + other + '&sessionuserid=' + other});
                 response.statusCode.should.equal(200, response.text);
                 response.text.should.startWith(expected);
                 response.text.should.not.containEql('|name=y');
@@ -461,6 +467,10 @@ Write(u.ID() # ":" # u.UserLevel() # " " # g.ID() # ":" # g.UserLevel() # " " # 
                 for (const [file, parameters] of [
                     ['/pages/tabs/admin/page.htm', '&x=/pages/tabs/user'],
                     ['/pages/tabs/admin/page.htm', '&x=/pages/tabs/user/page.htm&y=/pages/tabs/control'],
+                    ['pages/tabs/admin/page.htm', ''],
+                    ['./pages/tabs/admin/page.htm', ''],
+                    ['.//pages/tabs/admin/page.htm', ''],
+                    ['pages/tabs/./admin/page.htm', '&x=/pages/tabs/user'],
                     ['/pages/tabs/./admin/page.htm', ''],
                     ['/pages/./tabs/admin/page.htm', ''],
                     ['/pages//tabs/admin/page.htm', ''],
@@ -483,7 +493,7 @@ Write(u.ID() # ":" # u.UserLevel() # " " # g.ID() # ":" # g.UserLevel() # " " # 
 
         step('should normalize the path of the pages of an administrator', async function () {
             this.timeout(30_000);
-            for (const file of ['/pages/tabs/./admin/page.htm', '/pages//tabs/admin/page.htm', '//pages/tabs/admin//page.htm']) {
+            for (const file of ['/pages/tabs/./admin/page.htm', '/pages//tabs/admin/page.htm', '//pages/tabs/admin//page.htm', 'pages/tabs/admin/page.htm', './pages/tabs/admin/page.htm']) {
                 const response = await page('admin', file);
                 response.statusCode.should.equal(200, file + ': ' + response.text);
                 response.text.trim().should.equal('PAGE:admin');
