@@ -190,7 +190,7 @@ Write(u.ID() # ":" # u.UserLevel() # " " # g.ID() # ":" # g.UserLevel() # " " # 
         step('should set session variables of a user by system.SetSessionVar() with constants', async function () {
             this.timeout(30_000);
             const sid = await login('user');
-            let response = await page('user', '/esp/vars.htm', {sid, body: 'string a = "x"; system.SetSessionVar("sessionCTV", "true"); system.SetSessionVar(\'sessionLS\', 5); system.SetSessionVar("session.filter 1", "y");'});
+            let response = await page('user', '/esp/vars.htm', {sid, body: 'string a = "x"; system.SetSessionVar("sessionCTV", "true"); system.SetSessionVar(\'sessionLS\', 5); system.SetSessionVar("session.filter 1", "y"); system.SetSessionVar(^sessionRaw^, ^z^);'});
             response.statusCode.should.equal(200, response.text);
             response.text.should.containEql('|ctv=true|a=x|');
             // kept with the session
@@ -237,6 +237,8 @@ Write(u.ID() # ":" # u.UserLevel() # " " # g.ID() # ":" # g.UserLevel() # " " # 
                 'system.SetSessionVar("sessionUserID", "1004");',
                 'system.SetSessionVar("sessionId", "x");',
                 'system.SetSessionVar("", "x");',
+                'system.SetSessionVar(^sessionUserID^, "1004");',
+                'system.SetSessionVar(^^, "x");',
                 'string if = "x";',
                 'string a = "x"; if (a) { }',
                 'string a = "x"; while (true) { }',
