@@ -91,9 +91,9 @@ describe('Running ' + __filename.split('/').reverse()[0] + ' [' + regaLabel + ']
         setTimeout(resolve, ms);
     });
 
-    // added in ReGaHss R1.00.0388.0290
+    // added in ReGaHss R1.00.0388.0292
     before(function () {
-        requireRegaVersion(this, 'R1.00.0388.0290');
+        requireRegaVersion(this, 'R1.00.0388.0292');
     });
 
     describe('init', function () {
