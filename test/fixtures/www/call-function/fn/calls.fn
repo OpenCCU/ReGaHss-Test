@@ -1,0 +1,178 @@
+! Functions for test/60-call-function.js
+
+function ::AddFirst()
+{
+  x = x + 1;
+  return;
+}
+
+function ::AddLoop()
+{
+  x = x + 1;
+  return;
+}
+
+function ::AddInner()
+{
+  x = x + 1;
+  return;
+}
+
+function ::AddTwoA()
+{
+  x = x + 1;
+  return;
+}
+
+function ::AddTwoB()
+{
+  x = x + 1;
+  return;
+}
+
+function ::AddTcl()
+{
+  x = x + 1;
+  return;
+}
+
+function ::Outer()
+{
+  Call( "/fn/calls.fn::AddInner()" );
+  Write( "outer " # x # " " );
+  return;
+}
+
+function ::Long()
+{
+  integer i = 0;
+  if( i == 0 ) { i = i + 1; }
+  if( i == 1 ) { i = i + 1; }
+  if( i == 2 ) { i = i + 1; }
+  if( i == 3 ) { i = i + 1; }
+  if( i == 4 ) { i = i + 1; }
+  if( i == 5 ) { i = i + 1; }
+  if( i == 6 ) { i = i + 1; }
+  if( i == 7 ) { i = i + 1; }
+  if( i == 8 ) { i = i + 1; }
+  if( i == 9 ) { i = i + 1; }
+  if( i == 10 ) { i = i + 1; }
+  if( i == 11 ) { i = i + 1; }
+  if( i == 12 ) { i = i + 1; }
+  if( i == 13 ) { i = i + 1; }
+  if( i == 14 ) { i = i + 1; }
+  if( i == 15 ) { i = i + 1; }
+  if( i == 16 ) { i = i + 1; }
+  if( i == 17 ) { i = i + 1; }
+  if( i == 18 ) { i = i + 1; }
+  if( i == 19 ) { i = i + 1; }
+  if( i == 20 ) { i = i + 1; }
+  if( i == 21 ) { i = i + 1; }
+  if( i == 22 ) { i = i + 1; }
+  if( i == 23 ) { i = i + 1; }
+  if( i == 24 ) { i = i + 1; }
+  if( i == 25 ) { i = i + 1; }
+  if( i == 26 ) { i = i + 1; }
+  if( i == 27 ) { i = i + 1; }
+  if( i == 28 ) { i = i + 1; }
+  if( i == 29 ) { i = i + 1; }
+  if( i == 30 ) { i = i + 1; }
+  if( i == 31 ) { i = i + 1; }
+  if( i == 32 ) { i = i + 1; }
+  if( i == 33 ) { i = i + 1; }
+  if( i == 34 ) { i = i + 1; }
+  if( i == 35 ) { i = i + 1; }
+  if( i == 36 ) { i = i + 1; }
+  if( i == 37 ) { i = i + 1; }
+  if( i == 38 ) { i = i + 1; }
+  if( i == 39 ) { i = i + 1; }
+  if( i == 40 ) { i = i + 1; }
+  if( i == 41 ) { i = i + 1; }
+  if( i == 42 ) { i = i + 1; }
+  if( i == 43 ) { i = i + 1; }
+  if( i == 44 ) { i = i + 1; }
+  if( i == 45 ) { i = i + 1; }
+  if( i == 46 ) { i = i + 1; }
+  if( i == 47 ) { i = i + 1; }
+  if( i == 48 ) { i = i + 1; }
+  if( i == 49 ) { i = i + 1; }
+  if( i == 50 ) { i = i + 1; }
+  if( i == 51 ) { i = i + 1; }
+  if( i == 52 ) { i = i + 1; }
+  if( i == 53 ) { i = i + 1; }
+  if( i == 54 ) { i = i + 1; }
+  if( i == 55 ) { i = i + 1; }
+  if( i == 56 ) { i = i + 1; }
+  if( i == 57 ) { i = i + 1; }
+  if( i == 58 ) { i = i + 1; }
+  if( i == 59 ) { i = i + 1; }
+  if( i == 60 ) { i = i + 1; }
+  if( i == 61 ) { i = i + 1; }
+  if( i == 62 ) { i = i + 1; }
+  if( i == 63 ) { i = i + 1; }
+  if( i == 64 ) { i = i + 1; }
+  if( i == 65 ) { i = i + 1; }
+  if( i == 66 ) { i = i + 1; }
+  if( i == 67 ) { i = i + 1; }
+  if( i == 68 ) { i = i + 1; }
+  if( i == 69 ) { i = i + 1; }
+  if( i == 70 ) { i = i + 1; }
+  if( i == 71 ) { i = i + 1; }
+  if( i == 72 ) { i = i + 1; }
+  if( i == 73 ) { i = i + 1; }
+  if( i == 74 ) { i = i + 1; }
+  if( i == 75 ) { i = i + 1; }
+  if( i == 76 ) { i = i + 1; }
+  if( i == 77 ) { i = i + 1; }
+  if( i == 78 ) { i = i + 1; }
+  if( i == 79 ) { i = i + 1; }
+  if( i == 80 ) { i = i + 1; }
+  if( i == 81 ) { i = i + 1; }
+  if( i == 82 ) { i = i + 1; }
+  if( i == 83 ) { i = i + 1; }
+  if( i == 84 ) { i = i + 1; }
+  if( i == 85 ) { i = i + 1; }
+  if( i == 86 ) { i = i + 1; }
+  if( i == 87 ) { i = i + 1; }
+  if( i == 88 ) { i = i + 1; }
+  if( i == 89 ) { i = i + 1; }
+  if( i == 90 ) { i = i + 1; }
+  if( i == 91 ) { i = i + 1; }
+  if( i == 92 ) { i = i + 1; }
+  if( i == 93 ) { i = i + 1; }
+  if( i == 94 ) { i = i + 1; }
+  if( i == 95 ) { i = i + 1; }
+  if( i == 96 ) { i = i + 1; }
+  if( i == 97 ) { i = i + 1; }
+  if( i == 98 ) { i = i + 1; }
+  if( i == 99 ) { i = i + 1; }
+  if( i == 100 ) { i = i + 1; }
+  if( i == 101 ) { i = i + 1; }
+  if( i == 102 ) { i = i + 1; }
+  if( i == 103 ) { i = i + 1; }
+  if( i == 104 ) { i = i + 1; }
+  if( i == 105 ) { i = i + 1; }
+  if( i == 106 ) { i = i + 1; }
+  if( i == 107 ) { i = i + 1; }
+  if( i == 108 ) { i = i + 1; }
+  if( i == 109 ) { i = i + 1; }
+  if( i == 110 ) { i = i + 1; }
+  if( i == 111 ) { i = i + 1; }
+  if( i == 112 ) { i = i + 1; }
+  if( i == 113 ) { i = i + 1; }
+  if( i == 114 ) { i = i + 1; }
+  if( i == 115 ) { i = i + 1; }
+  if( i == 116 ) { i = i + 1; }
+  if( i == 117 ) { i = i + 1; }
+  if( i == 118 ) { i = i + 1; }
+  if( i == 119 ) { i = i + 1; }
+  x = x + i;
+  return;
+}
+
+function ::LongOuter()
+{
+  Call( "/fn/calls.fn::Long()" );
+  Write( "long " # x # " " );
+  return;
+}
